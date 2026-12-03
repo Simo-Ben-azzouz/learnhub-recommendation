@@ -1,7 +1,8 @@
 #!/bin/sh
-# Démarre l'API (localhost:8000) et le frontend Next (0.0.0.0:7860).
-# Le frontend proxifie /api/v1 vers l'API : cookie first-party, pas de CORS.
 set -eu
+
+PORT="${PORT:-7860}"
+export PORT
 
 alembic upgrade head
 python -m app.seed
@@ -11,7 +12,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers &
 API_PID=$!
 
 cd /app/web
-HOSTNAME=0.0.0.0 PORT=7860 node server.js &
+HOSTNAME=0.0.0.0 PORT="$PORT" node server.js &
 WEB_PID=$!
 
 term() {
