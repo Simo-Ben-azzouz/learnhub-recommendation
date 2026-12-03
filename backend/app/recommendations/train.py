@@ -30,10 +30,14 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(settings.log_level)
 
     with session_scope() as session:
-        current = get_model_store().latest_version(session)
-        if current is not None and not args.force:
+        store = get_model_store()
+        current = store.latest_version(session)
+        artifact_ready = current is not None and store.path_for(current).exists()
+        if artifact_ready and not args.force:
             print(f"Modèle déjà entraîné : {current}. Utilisez --force pour réentraîner.")
             return 0
+        if current is not None and not artifact_ready:
+            print(f"Artefact {current} absent (disque éphémère ?), réentraînement.")
         new_run = create_training_run(session)
         run_id = new_run.id
         print(f"Entraînement démarré (run {run_id}).")
