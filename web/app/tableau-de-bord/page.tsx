@@ -16,10 +16,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const ALGOS = [
   { value: "hybrid", label: "Hybride" },
-  { value: "content", label: "Contenu" },
+  { value: "content", label: "Content-Based" },
+  { value: "tfidf", label: "TF-IDF" },
+  { value: "embeddings", label: "Embeddings" },
   { value: "item_cf", label: "Collaboratif (cours)" },
-  { value: "user_cf", label: "Collaboratif (apprenants)" },
-  { value: "mf", label: "Factorisation matricielle" },
+  { value: "svd", label: "SVD" },
   { value: "popularity", label: "Popularité" },
 ] as const;
 

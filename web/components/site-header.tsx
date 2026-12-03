@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, LayoutDashboard, LogOut, Shield, Sparkles } from "lucide-react";
+import { BookOpen, LayoutDashboard, LogOut, Menu, Shield, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,12 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 export function SiteHeader() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
@@ -51,12 +58,19 @@ export function SiteHeader() {
               <span className="inline-flex items-center gap-1.5"><Shield className="h-4 w-4" />Admin</span>
             </NavLink>
           ) : null}
-          <NavLink href="/design">
-            <span className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4" />Design</span>
-          </NavLink>
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle className="hidden sm:inline-flex" />
+          <button
+            type="button"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-foreground md:hidden"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-navigation"
+            aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
           {loading ? null : user ? (
             <>
               <span className="hidden max-w-[180px] truncate text-sm text-muted-foreground lg:inline">
@@ -90,6 +104,32 @@ export function SiteHeader() {
           )}
         </div>
       </div>
+      {menuOpen ? (
+        <nav
+          id="mobile-navigation"
+          aria-label="Navigation mobile"
+          className="border-t border-border bg-background px-4 py-3 md:hidden"
+        >
+          <div className="mx-auto flex max-w-6xl flex-col gap-1">
+            <Link href="/catalogue" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+              Catalogue
+            </Link>
+            {user ? (
+              <Link href="/tableau-de-bord" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+                Tableau de bord
+              </Link>
+            ) : null}
+            {user?.role === "admin" ? (
+              <Link href="/admin" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+                Administration
+              </Link>
+            ) : null}
+            <div className="mt-2 border-t border-border pt-2 sm:hidden">
+              <ThemeToggle />
+            </div>
+          </div>
+        </nav>
+      ) : null}
     </header>
   );
 }

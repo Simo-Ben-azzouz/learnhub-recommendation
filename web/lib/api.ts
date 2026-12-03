@@ -1,7 +1,9 @@
 import type { ApiError } from "./types";
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-export const API_INTERNAL = process.env.API_INTERNAL_URL ?? API_BASE;
+// En production, le navigateur appelle le proxy same-origin `/api/v1` de Next.
+// `NEXT_PUBLIC_API_URL` reste disponible pour un déploiement API séparé.
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
+export const API_INTERNAL = process.env.API_INTERNAL_URL ?? "http://127.0.0.1:8000";
 
 export class ApiRequestError extends Error {
   status: number;
@@ -49,7 +51,7 @@ export async function apiFetch<T>(
 
 export function coverUrl(coverPath: string): string {
   if (coverPath.startsWith("http")) return coverPath;
-  return `${API_BASE}${coverPath}`;
+  return API_BASE ? `${API_BASE}${coverPath}` : coverPath;
 }
 
 export function levelLabel(level: string): string {
