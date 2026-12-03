@@ -23,7 +23,9 @@ from app.recommendations.evaluation import run_evaluation, write_reports  # noqa
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Évaluation hors ligne des 6 algorithmes.")
+    parser = argparse.ArgumentParser(
+        description="Évaluation hors ligne des algorithmes de recommandation."
+    )
     parser.add_argument(
         "--output-dir",
         default="evaluation_results",

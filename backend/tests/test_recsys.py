@@ -7,7 +7,7 @@ import pytest
 from scipy import sparse
 
 from app.recsys.dataset import Dataset
-from app.recsys.features import build_item_features
+from app.recsys.features import build_categorical_features, build_embeddings, build_item_features
 from app.recsys.registry import ALGORITHM_NAMES, fit_models
 
 
@@ -48,7 +48,24 @@ def _dataset() -> Dataset:
         item_ids=item_ids,
         interactions=interactions,
         ratings=ratings,
-        item_features=build_item_features(texts, max_features=80),
+        item_text_features=build_item_features(texts, max_features=80),
+        item_categorical_features=build_categorical_features(
+            [1, 1, 2, 2, 3, 3, 4, 4],
+            [
+                "debutant",
+                "avance",
+                "debutant",
+                "avance",
+                "debutant",
+                "avance",
+                "debutant",
+                "avance",
+            ],
+            ["fr"] * 8,
+            [120, 240, 180, 300, 90, 360, 480, 600],
+            [4.2, 4.6, 3.8, 4.7, 4.1, 4.4, 4.8, 4.9],
+        ),
+        item_embeddings=build_embeddings(texts, dimensions=16, max_features=500),
         item_categories=np.array([1, 1, 2, 2, 3, 3, 4, 4], dtype=np.int64),
         item_titles=titles,
         category_names={1: "Data Science", 2: "Développement web", 3: "Bases de données", 4: "IA"},
@@ -61,7 +78,13 @@ def _dataset() -> Dataset:
 def models() -> dict:
     return fit_models(
         _dataset(),
-        hybrid_weights={"content": 0.35, "item_cf": 0.30, "user_cf": 0.15, "mf": 0.20},
+        hybrid_weights={
+            "content": 0.15,
+            "tfidf": 0.15,
+            "embeddings": 0.15,
+            "item_cf": 0.30,
+            "svd": 0.25,
+        },
         seed=42,
     )
 
@@ -112,9 +135,9 @@ def test_similar_items_excludes_source(models: dict, algo: str) -> None:
     assert 1 <= len(items) <= 3
 
 
-def test_mf_predicts_rating_in_range(models: dict) -> None:
-    mf = models["mf"]
-    prediction = mf.predict_rating(1, 2)
+def test_svd_predicts_rating_in_range(models: dict) -> None:
+    svd = models["svd"]
+    prediction = svd.predict_rating(1, 2)
     assert 1.0 <= prediction <= 5.0
-    assert 1.0 <= mf.predict_rating(999, 999) <= 5.0
-    assert mf.train_rmse >= 0.0
+    assert 1.0 <= svd.predict_rating(999, 999) <= 5.0
+    assert svd.train_rmse >= 0.0

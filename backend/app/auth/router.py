@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from sqlalchemy import delete, select
 
 from app.auth.dependencies import CurrentUser, DbDep
@@ -25,6 +25,7 @@ from app.auth.service import (
 from app.catalog.models import Category
 from app.core.config import get_settings
 from app.core.errors import api_error
+from app.core.security import login_throttle
 from app.recommendations.cache import invalidate_user
 
 logger = logging.getLogger("learnhub.auth")
@@ -52,12 +53,31 @@ def register(payload: RegisterRequest, response: Response, db: DbDep) -> AuthRes
 
 
 @router.post("/login", response_model=AuthResponse, summary="Se connecter")
-def login(payload: LoginRequest, response: Response, db: DbDep) -> AuthResponse:
+def login(
+    payload: LoginRequest,
+    response: Response,
+    request: Request,
+    db: DbDep,
+) -> AuthResponse:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    client = forwarded or (request.client.host if request.client is not None else "unknown")
+    throttle_key = f"{client}:{payload.email.strip().lower()}"
+    if not login_throttle.allowed(throttle_key):
+        logger.warning("auth.login.throttled")
+        raise api_error(
+            429,
+            "too_many_attempts",
+            "Trop de tentatives de connexion. Réessayez dans quelques minutes.",
+            {"retry_after_seconds": int(login_throttle.window_seconds)},
+        )
+
     user = authenticate(db, payload.email, payload.password)
     if user is None:
+        login_throttle.record_failure(throttle_key)
         logger.warning("auth.login.failed")
         raise api_error(401, "invalid_credentials", "E-mail ou mot de passe incorrect.")
 
+    login_throttle.reset(throttle_key)
     user.last_login_at = datetime.now(UTC)
     auth = build_auth_response(db, user)
     set_auth_cookie(response, auth.token)

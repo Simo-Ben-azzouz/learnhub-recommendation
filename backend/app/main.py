@@ -41,8 +41,13 @@ class HealthResponse(BaseModel):
 
 
 def create_app() -> FastAPI:
-    if settings.environment != "development" and settings.jwt_secret.startswith("dev-only"):
-        raise RuntimeError("JWT_SECRET doit être défini hors développement")
+    if settings.environment != "development":
+        if settings.jwt_secret.startswith("dev-only") or len(settings.jwt_secret) < 32:
+            raise RuntimeError(
+                "JWT_SECRET doit être défini hors développement (32 caractères min.)"
+            )
+        if not settings.cookie_secure:
+            raise RuntimeError("COOKIE_SECURE=true est requis hors développement (HTTPS)")
 
     app = FastAPI(
         title="LearnHub API",
@@ -87,6 +92,14 @@ def create_app() -> FastAPI:
                     },
                 )
         response.headers["x-request-id"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        if request.url.path.startswith("/api/v1/auth"):
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.middleware("http")

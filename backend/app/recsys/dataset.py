@@ -39,8 +39,13 @@ class Dataset:
         complétions, notes). Les poids sont déjà transformés en log1p.
     ratings
         Matrice creuse ``users x items`` des notes explicites 1..5 (0 = absent).
-    item_features
-        Matrice creuse ``items x features`` TF-IDF, lignes normalisées L2.
+    item_text_features
+        Matrice creuse ``items x termes`` TF-IDF, lignes normalisées L2.
+    item_categorical_features
+        Matrice creuse ``items x attributs`` (catégorie, niveau, langue, durée,
+        palier de note), lignes normalisées L2.
+    item_embeddings
+        Matrice dense ``items x dimensions`` issue de la SVD du TF-IDF de sous-mots.
     item_categories
         Catégorie (identifiant entier) de chaque cours.
     item_titles, category_names
@@ -55,7 +60,9 @@ class Dataset:
     item_ids: IntArray
     interactions: sparse.csr_matrix
     ratings: sparse.csr_matrix
-    item_features: sparse.csr_matrix
+    item_text_features: sparse.csr_matrix
+    item_categorical_features: sparse.csr_matrix
+    item_embeddings: NDArray[np.float64]
     item_categories: IntArray
     item_titles: list[str]
     category_names: dict[int, str]
@@ -74,8 +81,12 @@ class Dataset:
             raise ValueError("interactions doit avoir la forme (users, items)")
         if self.ratings.shape != (user_count, item_count):
             raise ValueError("ratings doit avoir la forme (users, items)")
-        if self.item_features.shape[0] != item_count:
-            raise ValueError("item_features doit contenir une ligne par cours")
+        if self.item_text_features.shape[0] != item_count:
+            raise ValueError("item_text_features doit contenir une ligne par cours")
+        if self.item_categorical_features.shape[0] != item_count:
+            raise ValueError("item_categorical_features doit contenir une ligne par cours")
+        if self.item_embeddings.shape[0] != item_count:
+            raise ValueError("item_embeddings doit contenir une ligne par cours")
         if self.item_categories.size != item_count:
             raise ValueError("item_categories doit contenir une entrée par cours")
         if len(self.item_titles) != item_count:
@@ -107,7 +118,9 @@ class Dataset:
         digest.update(np.asarray(self.item_ids, dtype=np.int64).tobytes())
         _hash_sparse(digest, self.interactions)
         _hash_sparse(digest, self.ratings)
-        _hash_sparse(digest, self.item_features)
+        _hash_sparse(digest, self.item_text_features)
+        _hash_sparse(digest, self.item_categorical_features)
+        digest.update(np.asarray(self.item_embeddings, dtype=np.float64).tobytes())
         digest.update(np.asarray(self.item_categories, dtype=np.int64).tobytes())
         digest.update(np.asarray([self.global_mean_rating], dtype=np.float64).tobytes())
         return digest.hexdigest()[:16]

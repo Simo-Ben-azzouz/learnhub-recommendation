@@ -65,3 +65,17 @@ def similar_to_course(source_title: str) -> tuple[str, str]:
         "similar_course",
         f"Proche de « {source_title} » par son contenu et son audience.",
     )
+
+
+def semantic_similarity(category_name: str) -> tuple[str, str]:
+    return (
+        "semantic_similarity",
+        f"Proche sémantiquement de vos cours en {category_name}, même avec d'autres mots.",
+    )
+
+
+def textual_similarity(category_name: str) -> tuple[str, str]:
+    return (
+        "textual_similarity",
+        f"Titre et description proches de vos cours en {category_name}.",
+    )

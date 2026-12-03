@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-HYBRID_ALGORITHMS = frozenset({"content", "item_cf", "user_cf", "mf"})
+HYBRID_ALGORITHMS = frozenset({"content", "tfidf", "embeddings", "item_cf", "svd"})
 
 
 class Settings(BaseSettings):
@@ -40,10 +40,11 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 600
     artifacts_dir: Path = Path("artifacts")
     hybrid_weights: dict[str, float] = {
-        "content": 0.35,
+        "content": 0.15,
+        "tfidf": 0.15,
+        "embeddings": 0.15,
         "item_cf": 0.30,
-        "user_cf": 0.15,
-        "mf": 0.20,
+        "svd": 0.25,
     }
 
     seed: int = 42

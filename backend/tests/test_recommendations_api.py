@@ -1,4 +1,4 @@
-"""API de recommandation : 6 algos, cache, invalidation, similar, retrain."""
+"""API de recommandation : 6 algos + baseline, cache, labo admin, retrain."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from app.db.session import SessionLocal
 from app.learning.models import RecommendationCache
 
-ALGOS = ("popularity", "content", "item_cf", "user_cf", "mf", "hybrid")
+ALGOS = ("content", "tfidf", "embeddings", "item_cf", "svd", "hybrid", "popularity")
 
 
 def register(client: TestClient) -> None:
@@ -99,7 +99,9 @@ def test_admin_algorithms_and_retrain(rec_client: TestClient) -> None:
     algos = rec_client.get("/api/v1/admin/algorithms")
     assert algos.status_code == 200
     body = algos.json()
-    assert len(body["algorithms"]) == 6
+    assert len(body["algorithms"]) == 7
+    assert sum(1 for item in body["algorithms"] if not item["baseline"]) == 6
+    assert all(item["formula"] and item["steps"] for item in body["algorithms"])
     assert body["active_model_version"].startswith("r")
 
     accepted = rec_client.post("/api/v1/admin/models/retrain")
@@ -117,3 +119,66 @@ def test_admin_algorithms_and_retrain(rec_client: TestClient) -> None:
 
 def test_recommendations_require_auth(rec_client: TestClient) -> None:
     assert rec_client.get("/api/v1/recommendations").status_code == 401
+
+
+def test_admin_algorithm_lab(rec_client: TestClient) -> None:
+    login_admin(rec_client)
+    users = rec_client.get("/api/v1/admin/users", params={"limit": 3})
+    assert users.status_code == 200
+    assert len(users.json()) == 3
+    assert users.json()[0]["interactions"] >= 0
+
+    for algo in ALGOS:
+        tested = rec_client.post(
+            f"/api/v1/admin/algorithms/{algo}/test",
+            json={"user_id": 2, "limit": 5},
+        )
+        assert tested.status_code == 200, tested.text
+        body = tested.json()
+        assert body["algo"] == algo
+        assert body["model_version"].startswith("r")
+        assert 1 <= len(body["items"]) <= 5
+        assert body["duration_ms"] >= 0
+        assert all(item["reason"] for item in body["items"])
+
+    custom = rec_client.post(
+        "/api/v1/admin/algorithms/hybrid/test",
+        json={
+            "user_id": 2,
+            "limit": 3,
+            "hybrid_weights": {
+                "content": 0.2,
+                "tfidf": 0.2,
+                "embeddings": 0.2,
+                "item_cf": 0.2,
+                "svd": 0.2,
+            },
+        },
+    )
+    assert custom.status_code == 200, custom.text
+    assert custom.json()["weights"]["content"] == 0.2
+
+    invalid = rec_client.post(
+        "/api/v1/admin/algorithms/hybrid/test",
+        json={"user_id": 2, "hybrid_weights": {"content": 1.0}},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["code"] == "invalid_weights"
+
+    missing = rec_client.post("/api/v1/admin/algorithms/inconnu/test", json={"user_id": 2})
+    assert missing.status_code == 404
+
+
+def test_admin_algorithm_source_is_whitelisted(rec_client: TestClient) -> None:
+    login_admin(rec_client)
+    ok = rec_client.get("/api/v1/admin/algorithms/tfidf/source")
+    assert ok.status_code == 200
+    assert "class TfIdfRecommender" in ok.json()["source"]
+    rejected = rec_client.get("/api/v1/admin/algorithms/__init__/source")
+    assert rejected.status_code == 404
+
+
+def test_algorithm_lab_is_admin_only(rec_client: TestClient) -> None:
+    register(rec_client)
+    assert rec_client.get("/api/v1/admin/users").status_code == 403
+    assert rec_client.post("/api/v1/admin/algorithms/content/test", json={}).status_code == 403

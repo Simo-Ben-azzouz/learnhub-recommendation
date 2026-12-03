@@ -1,26 +1,27 @@
-"""Filtrage basé sur le contenu (TF-IDF + profil utilisateur).
+"""Filtrage basé sur le contenu catégoriel.
 
 Principe
 --------
-Chaque cours est un vecteur TF-IDF (titre, description, catégorie, niveau,
-langue). Le profil d'un apprenant est la moyenne pondérée des vecteurs des cours
-qu'il a consultés ; on classe les cours par similarité cosinus avec ce profil.
-Les centres d'intérêt déclarés à l'onboarding servent de signal de cold-start.
+Chaque cours est représenté par ses attributs structurés : catégorie, niveau,
+langue, tranche de durée et palier de note. Le profil d'un apprenant est la
+moyenne pondérée des vecteurs des cours qu'il a suivis ; les cours sont classés
+par similarité cosinus avec ce profil. Les centres d'intérêt déclarés servent de
+signal de démarrage à froid.
 
 Formule
 -------
 ``profil(u) = normalise(Σ_i w(u, i) · x_i)`` puis
-``score(u, j) = cos(profil(u), x_j) + 0,15 · 1[catégorie(j) ∈ intérêts(u)]``.
+``score(u, j) = cos(profil(u), x_j)``.
 
 Complexité
 ----------
-Entraînement ``O(nnz · d)`` pour les features (fait une fois) ; recommandation
-``O(n_items · d)`` avec ``d`` = nombre de termes TF-IDF.
+Entraînement ``O(n_items · d)`` (features construites une fois) ; recommandation
+``O(n_items · d)`` avec ``d`` = nombre d'attributs (≈ 30).
 
 Limites
 -------
-Ne découvre pas les goûts transversaux à une catégorie ; dépend de la qualité des
-descriptions ; ne exploite pas les comportements collectifs.
+Ne découvre pas les goûts transversaux à une catégorie ; ignore le texte des
+descriptions ; un catalogue aux attributs pauvres produit des scores grossiers.
 """
 
 from __future__ import annotations
@@ -34,10 +35,10 @@ from app.recsys.dataset import Dataset
 
 class ContentBasedRecommender(Recommender):
     name = "content"
-    label = "Contenu"
+    label = "Content-Based Filtering"
     description = (
-        "Vectorise les cours en TF-IDF et compare leur contenu au profil des cours "
-        "suivis et aux centres d'intérêt déclarés."
+        "Compare les attributs structurés des cours (catégorie, niveau, langue, durée, "
+        "note) au profil des cours suivis et aux centres d'intérêt déclarés."
     )
     requires_ratings = False
 
@@ -48,12 +49,14 @@ class ContentBasedRecommender(Recommender):
         dataset = self._require_dataset()
         position = dataset.user_positions[user_id]
         row = dataset.interactions.getrow(position)
-        profile = np.asarray((row @ dataset.item_features).toarray()).ravel().astype(np.float64)
+        profile = np.asarray(
+            (row @ dataset.item_categorical_features).toarray(), dtype=np.float64
+        ).ravel()
         norm = float(np.linalg.norm(profile))
         if norm > 0:
             profile = profile / norm
 
-        scores = np.asarray(dataset.item_features @ profile).ravel().astype(np.float64)
+        scores = np.asarray(dataset.item_categorical_features @ profile, dtype=np.float64).ravel()
         interests = dataset.user_interests.get(user_id, frozenset())
         if interests:
             mask = np.isin(dataset.item_categories, list(interests))
@@ -71,9 +74,11 @@ class ContentBasedRecommender(Recommender):
     def _similar_scores(self, item_id: int) -> FloatArray:
         dataset = self._require_dataset()
         position = dataset.item_positions[item_id]
-        vector = dataset.item_features.getrow(position)
-        scores = np.asarray((dataset.item_features @ vector.T).toarray()).ravel()
-        return min_max(scores.astype(np.float64))
+        vector = dataset.item_categorical_features.getrow(position)
+        scores = np.asarray(
+            (dataset.item_categorical_features @ vector.T).toarray(), dtype=np.float64
+        ).ravel()
+        return min_max(scores)
 
     def _reason(self, user_id: int, item_id: int, score: float) -> tuple[str, str]:
         dataset = self._require_dataset()

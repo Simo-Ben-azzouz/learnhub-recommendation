@@ -1,4 +1,4 @@
-"""Contrat commun aux six algorithmes de recommandation.
+"""Contrat commun aux algorithmes de recommandation.
 
 Le contrat imposé est volontairement minimal :
 

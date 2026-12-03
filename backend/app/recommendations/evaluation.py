@@ -10,19 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-from scipy import sparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.models import User, UserInterest
-from app.catalog.models import Category, Course
 from app.core.config import get_settings
 from app.learning.models import Interaction, Rating
-from app.recommendations.dataset import INTERACTION_WEIGHTS
+from app.recommendations.dataset import build_dataset
 from app.recsys import metrics
 from app.recsys.dataset import Dataset
-from app.recsys.features import build_item_features
 from app.recsys.registry import ALGORITHM_NAMES, fit_models
 from app.recsys.split import RatingSplit, UserSplit, rating_temporal_split, temporal_split
 
@@ -82,116 +77,6 @@ def _rating_rows(session: Session) -> list[tuple[int, int, float, float]]:
     ]
 
 
-def _build_training_dataset(
-    session: Session,
-    *,
-    excluded_pairs: frozenset[tuple[int, int]],
-    excluded_rating_pairs: frozenset[tuple[int, int]],
-) -> Dataset:
-    """Construit un dataset d'entraînement en masquant les paires du test."""
-    category_names = {
-        int(category_id): name
-        for category_id, name in session.execute(
-            select(Category.id, Category.name).order_by(Category.id)
-        ).all()
-    }
-    course_rows = session.execute(
-        select(
-            Course.id,
-            Course.title,
-            Course.description,
-            Course.category_id,
-            Course.level,
-            Course.language,
-        ).order_by(Course.id)
-    ).all()
-    user_ids = np.asarray(session.scalars(select(User.id).order_by(User.id)).all(), dtype=np.int64)
-    item_ids = np.asarray([int(row.id) for row in course_rows], dtype=np.int64)
-    user_positions = {int(user_id): pos for pos, user_id in enumerate(user_ids)}
-    item_positions = {int(item_id): pos for pos, item_id in enumerate(item_ids)}
-
-    interaction_users: list[int] = []
-    interaction_items: list[int] = []
-    interaction_values: list[float] = []
-    for user_id, course_id, event_type in session.execute(
-        select(Interaction.user_id, Interaction.course_id, Interaction.type)
-    ).all():
-        pair = (int(user_id), int(course_id))
-        if pair in excluded_pairs:
-            continue
-        user_pos = user_positions.get(pair[0])
-        item_pos = item_positions.get(pair[1])
-        if user_pos is None or item_pos is None:
-            continue
-        interaction_users.append(user_pos)
-        interaction_items.append(item_pos)
-        interaction_values.append(INTERACTION_WEIGHTS.get(str(event_type), 1.0))
-
-    interactions = sparse.csr_matrix(
-        (interaction_values, (interaction_users, interaction_items)),
-        shape=(int(user_ids.size), int(item_ids.size)),
-        dtype=np.float64,
-    )
-    if interactions.nnz:
-        interactions.data = np.log1p(interactions.data)
-
-    rating_users: list[int] = []
-    rating_items: list[int] = []
-    rating_values: list[float] = []
-    for user_id, course_id, score in session.execute(
-        select(Rating.user_id, Rating.course_id, Rating.score)
-    ).all():
-        pair = (int(user_id), int(course_id))
-        if pair in excluded_rating_pairs:
-            continue
-        user_pos = user_positions.get(pair[0])
-        item_pos = item_positions.get(pair[1])
-        if user_pos is None or item_pos is None:
-            continue
-        rating_users.append(user_pos)
-        rating_items.append(item_pos)
-        rating_values.append(float(score))
-
-    ratings = sparse.csr_matrix(
-        (rating_values, (rating_users, rating_items)),
-        shape=(int(user_ids.size), int(item_ids.size)),
-        dtype=np.float64,
-    )
-
-    texts = [
-        " ".join(
-            [
-                str(row.title),
-                category_names.get(int(row.category_id), ""),
-                str(row.level),
-                str(row.language),
-                " ".join(str(row.description).split()),
-            ]
-        )
-        for row in course_rows
-    ]
-    interests: dict[int, set[int]] = {}
-    for user_id, category_id in session.execute(
-        select(UserInterest.user_id, UserInterest.category_id)
-    ).all():
-        interests.setdefault(int(user_id), set()).add(int(category_id))
-
-    return Dataset(
-        user_ids=user_ids,
-        item_ids=item_ids,
-        interactions=interactions,
-        ratings=ratings,
-        item_features=build_item_features(texts),
-        item_categories=np.asarray([int(row.category_id) for row in course_rows], dtype=np.int64),
-        item_titles=[str(row.title) for row in course_rows],
-        category_names=category_names,
-        user_interests={
-            user_id: frozenset(categories) for user_id, categories in interests.items()
-        },
-        global_mean_rating=float(np.mean(rating_values)) if rating_values else 3.5,
-    )
-
-
 def _evaluate_model(
     name: str,
     model: Any,
@@ -244,12 +129,12 @@ def _evaluate_model(
         by_metric["ndcg@10"].append(metrics.ndcg_at_k(ranked, relevant, 10))
         by_metric["map@10"].append(metrics.average_precision(ranked, relevant, 10))
         by_metric["diversity@10"].append(
-            metrics.intra_list_diversity(ranked, dataset.item_positions, dataset.item_features)
+            metrics.intra_list_diversity(ranked, dataset.item_positions, dataset.item_text_features)
         )
 
     rmse_value: float | None = None
     mae_value: float | None = None
-    if name == "mf" and hasattr(model, "predict_rating") and rating_test:
+    if name == "svd" and hasattr(model, "predict_rating") and rating_test:
         predictions: list[float] = []
         actuals: list[float] = []
         for row in rating_test:
@@ -284,17 +169,16 @@ def run_evaluation(session: Session) -> EvaluationReport:
     event_rows = _event_rows(session)
     splits = temporal_split(event_rows, min_events=5, train_ratio=0.8)
     rating_rows = _rating_rows(session)
-    train_rating_pairs, rating_test = rating_temporal_split(
-        rating_rows, min_events=2, train_ratio=0.8
-    )
+    _, rating_test = rating_temporal_split(rating_rows, min_events=2, train_ratio=0.8)
 
     excluded_pairs = frozenset(
         (split.user_id, course_id) for split in splits for course_id in split.relevant
     )
-    train_dataset = _build_training_dataset(
+    rating_test_pairs = frozenset((row.user_id, row.course_id) for row in rating_test)
+    train_dataset = build_dataset(
         session,
-        excluded_pairs=excluded_pairs,
-        excluded_rating_pairs=train_rating_pairs,
+        exclude_pairs=excluded_pairs,
+        exclude_rating_pairs=rating_test_pairs,
     )
     models = fit_models(train_dataset, hybrid_weights=settings.hybrid_weights, seed=settings.seed)
 
@@ -317,7 +201,7 @@ def run_evaluation(session: Session) -> EvaluationReport:
         notes=[
             "Métriques calculées sur le dernier 20 % chronologique de chaque utilisateur éligible (>= 5 interactions).",
             "Les interactions de test des utilisateurs évalués sont exclues du dataset d'entraînement ; les autres utilisateurs conservent leurs données.",
-            "RMSE/MAE sont calculés pour la factorisation matricielle (MF) sur les notes explicites de test.",
+            "RMSE/MAE sont calculés pour SVD sur les notes explicites de test, retirées de l'entraînement.",
             "Coverage@10 et Diversity@10 sont mesurés sur les listes top-10 produites pour les utilisateurs évalués.",
         ],
     )

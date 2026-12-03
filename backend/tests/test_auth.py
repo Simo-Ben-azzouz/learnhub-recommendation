@@ -138,3 +138,33 @@ def test_admin_overview_requires_admin_role(client: TestClient) -> None:
     assert body["courses"] == 300
     assert body["users"] >= 2_000
     assert body["cold_users"] >= 100
+
+
+def test_login_is_throttled_after_repeated_failures(client: TestClient) -> None:
+    email = f"throttle-{uuid.uuid4().hex[:12]}@learnhub.dev"
+    for _ in range(5):
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "WrongPass1!"},
+        )
+        assert response.status_code == 401
+    blocked = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "WrongPass1!"},
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == "too_many_attempts"
+
+
+def test_security_headers_and_auth_cache_control(client: TestClient) -> None:
+    health = client.get("/health")
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert health.headers["x-frame-options"] == "DENY"
+    assert health.headers["referrer-policy"] == "no-referrer"
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@learnhub.dev", "password": "Admin123!"},
+    )
+    assert login.status_code == 200
+    assert login.headers["cache-control"] == "no-store"

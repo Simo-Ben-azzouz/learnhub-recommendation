@@ -17,7 +17,7 @@ logger = logging.getLogger("learnhub.recsys")
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Entraîne les six algorithmes et publie un nouvel artefact versionné."
+        description="Entraîne les algorithmes et publie un nouvel artefact versionné."
     )
     parser.add_argument(
         "--force",

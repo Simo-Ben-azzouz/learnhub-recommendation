@@ -51,7 +51,7 @@ def create_training_run(
 
 
 def execute_training(run_id: int) -> bool:
-    """Exécute un run : lit le dataset, ajuste les 6 modèles, sauvegarde, purge le cache.
+    """Exécute un run : lit le dataset, ajuste les 6 modèles et la baseline, sauvegarde, purge le cache.
 
     Retourne ``True`` en cas de succès. Toute exception est journalisée et le run
     passe en ``failed`` ; la fonction ne propage pas afin de rester sûre dans une
@@ -127,7 +127,7 @@ def execute_training(run_id: int) -> bool:
 
 
 def _metrics(dataset: Dataset, models: dict[str, Any]) -> dict[str, Any]:
-    factorization = models.get("mf")
+    factorization = models.get("svd")
     train_rmse = float(getattr(factorization, "train_rmse", 0.0))
     return {
         "n_users": int(dataset.user_ids.size),

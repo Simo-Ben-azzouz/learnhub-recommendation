@@ -13,7 +13,11 @@ from app.auth.models import User, UserInterest
 from app.catalog.models import Category, Course
 from app.learning.models import Interaction, Rating
 from app.recsys.dataset import Dataset
-from app.recsys.features import build_item_features
+from app.recsys.features import (
+    build_categorical_features,
+    build_embeddings,
+    build_item_features,
+)
 
 INTERACTION_WEIGHTS: dict[str, float] = {
     "view": 1.0,
@@ -23,11 +27,19 @@ INTERACTION_WEIGHTS: dict[str, float] = {
 }
 
 
-def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Dataset:
+def build_dataset(
+    session: Session,
+    *,
+    cutoff: datetime | None = None,
+    exclude_pairs: frozenset[tuple[int, int]] = frozenset(),
+    exclude_rating_pairs: frozenset[tuple[int, int]] = frozenset(),
+) -> Dataset:
     """Lit le catalogue et les interactions, puis retourne un instantané numpy.
 
     ``cutoff`` exclut strictement les événements postérieurs (évaluation
-    temporelle) ; ``None`` utilise toutes les données.
+    temporelle). ``exclude_pairs`` et ``exclude_rating_pairs`` masquent des
+    couples utilisateur/cours précis, ce qui permet de retirer le jeu de test
+    sans fuite. ``None`` utilise toutes les données.
     """
     category_names = {
         int(category_id): name
@@ -44,6 +56,8 @@ def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Datase
             Course.category_id,
             Course.level,
             Course.language,
+            Course.duration_minutes,
+            Course.rating_avg,
         ).order_by(Course.id)
     ).all()
     user_ids = np.asarray(session.scalars(select(User.id).order_by(User.id)).all(), dtype=np.int64)
@@ -57,13 +71,15 @@ def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Datase
         interaction_statement = interaction_statement.where(Interaction.created_at < cutoff)
         rating_statement = rating_statement.where(Rating.created_at < cutoff)
 
-    interaction_rows = session.execute(interaction_statement).all()
     interaction_users: list[int] = []
     interaction_items: list[int] = []
     interaction_values: list[float] = []
-    for user_id, course_id, event_type in interaction_rows:
-        user_position = user_positions.get(int(user_id))
-        item_position = item_positions.get(int(course_id))
+    for user_id, course_id, event_type in session.execute(interaction_statement).all():
+        pair = (int(user_id), int(course_id))
+        if pair in exclude_pairs:
+            continue
+        user_position = user_positions.get(pair[0])
+        item_position = item_positions.get(pair[1])
         if user_position is None or item_position is None:
             continue
         interaction_users.append(user_position)
@@ -78,13 +94,15 @@ def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Datase
     if interactions.nnz:
         interactions.data = np.log1p(interactions.data)
 
-    rating_rows = session.execute(rating_statement).all()
     rating_users: list[int] = []
     rating_items: list[int] = []
     rating_values: list[float] = []
-    for user_id, course_id, score in rating_rows:
-        user_position = user_positions.get(int(user_id))
-        item_position = item_positions.get(int(course_id))
+    for user_id, course_id, score in session.execute(rating_statement).all():
+        pair = (int(user_id), int(course_id))
+        if pair in exclude_rating_pairs:
+            continue
+        user_position = user_positions.get(pair[0])
+        item_position = item_positions.get(pair[1])
         if user_position is None or item_position is None:
             continue
         rating_users.append(user_position)
@@ -109,7 +127,6 @@ def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Datase
         )
         for row in course_rows
     ]
-    item_features = build_item_features(texts)
 
     interests: dict[int, set[int]] = {}
     for user_id, category_id in session.execute(
@@ -124,7 +141,15 @@ def build_dataset(session: Session, *, cutoff: datetime | None = None) -> Datase
         item_ids=item_ids,
         interactions=interactions,
         ratings=ratings,
-        item_features=item_features,
+        item_text_features=build_item_features(texts),
+        item_categorical_features=build_categorical_features(
+            [int(row.category_id) for row in course_rows],
+            [str(row.level) for row in course_rows],
+            [str(row.language) for row in course_rows],
+            [int(row.duration_minutes) for row in course_rows],
+            [float(row.rating_avg) for row in course_rows],
+        ),
+        item_embeddings=build_embeddings(texts),
         item_categories=np.asarray([int(row.category_id) for row in course_rows], dtype=np.int64),
         item_titles=[str(row.title) for row in course_rows],
         category_names=category_names,

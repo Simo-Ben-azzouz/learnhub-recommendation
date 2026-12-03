@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Query
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import AdminUser, DbDep
@@ -23,9 +24,17 @@ from app.learning.models import (
     Rating,
     TrainingRun,
 )
-from app.recommendations.store import get_model_store
+from app.recommendations.schemas import RecommendedCourse
+from app.recommendations.service import hydrate_entries, seen_course_ids
+from app.recommendations.store import ModelUnavailable, get_model_store
 from app.recommendations.training import create_training_run, execute_training
-from app.recsys.registry import algorithm_catalog
+from app.recsys.algorithms.hybrid import HybridRecommender
+from app.recsys.registry import (
+    ALGORITHM_BY_NAME,
+    ALGORITHM_NAMES,
+    algorithm_catalog,
+    algorithm_source,
+)
 
 router = APIRouter(prefix="/admin", tags=["administration"])
 
@@ -207,3 +216,187 @@ def evaluation(_: AdminUser) -> dict[str, Any]:
             "Aucun rapport d'évaluation trouvé. Exécutez scripts/evaluate.py.",
         )
     return json.loads(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    role: str
+    onboarded: bool
+    interactions: int
+
+
+@router.get(
+    "/users",
+    response_model=list[AdminUserOut],
+    summary="Rechercher des apprenants pour le laboratoire",
+)
+def users(
+    _: AdminUser,
+    db: DbDep,
+    q: str = Query(default="", max_length=120),
+    limit: int = Query(default=12, ge=1, le=50),
+) -> list[AdminUserOut]:
+    interaction_count = func.count(Interaction.id).label("interactions")
+    statement = (
+        select(
+            User.id,
+            User.full_name,
+            User.email,
+            User.role,
+            User.onboarded_at,
+            interaction_count,
+        )
+        .outerjoin(Interaction, Interaction.user_id == User.id)
+        .group_by(User.id)
+        .order_by(User.id)
+        .limit(limit)
+    )
+    if q.strip():
+        pattern = f"%{q.strip()}%"
+        statement = statement.where(or_(User.full_name.ilike(pattern), User.email.ilike(pattern)))
+    return [
+        AdminUserOut(
+            id=int(row.id),
+            full_name=str(row.full_name),
+            email=str(row.email),
+            role=str(row.role),
+            onboarded=row.onboarded_at is not None,
+            interactions=int(row.interactions),
+        )
+        for row in db.execute(statement).all()
+    ]
+
+
+class AlgorithmSourceOut(BaseModel):
+    name: str
+    module: str
+    source: str
+
+
+@router.get(
+    "/algorithms/{algo}/source",
+    response_model=AlgorithmSourceOut,
+    summary="Code source en lecture seule d'un algorithme",
+)
+def algorithm_code(algo: str, _: AdminUser) -> AlgorithmSourceOut:
+    info = ALGORITHM_BY_NAME.get(algo)
+    if info is None:
+        raise api_error(404, "unknown_algorithm", "Algorithme inconnu.", {"algo": algo})
+    module = f"app.recsys.algorithms.{algo}"
+    try:
+        source = algorithm_source(algo)
+    except (KeyError, OSError) as exc:
+        raise api_error(
+            404, "source_unavailable", "Le code source de cet algorithme est indisponible."
+        ) from exc
+    return AlgorithmSourceOut(name=algo, module=module, source=source)
+
+
+class AlgorithmTestRequest(BaseModel):
+    user_id: int | None = Field(
+        default=None, description="Apprenant à tester ; par défaut, l'administrateur connecté."
+    )
+    limit: int = Field(default=10, ge=1, le=30)
+    hybrid_weights: dict[str, float] | None = Field(
+        default=None,
+        description="Poids personnalisés pour l'hybride ; ignorés pour les autres algorithmes.",
+    )
+
+
+class AlgorithmTestResponse(BaseModel):
+    algo: str
+    label: str
+    model_version: str
+    user_id: int
+    personalized: bool
+    duration_ms: float
+    weights: dict[str, float] | None
+    items: list[RecommendedCourse]
+
+
+@router.post(
+    "/algorithms/{algo}/test",
+    response_model=AlgorithmTestResponse,
+    summary="Tester un algorithme sur un apprenant (sans cache)",
+)
+def test_algorithm(
+    algo: str,
+    payload: AlgorithmTestRequest,
+    admin: AdminUser,
+    db: DbDep,
+) -> AlgorithmTestResponse:
+    info = ALGORITHM_BY_NAME.get(algo)
+    if info is None:
+        raise api_error(
+            404,
+            "unknown_algorithm",
+            "Algorithme inconnu.",
+            {"algo": algo, "available": list(ALGORITHM_NAMES)},
+        )
+    user_id = payload.user_id if payload.user_id is not None else admin.id
+    target = db.get(User, user_id)
+    if target is None:
+        raise api_error(404, "user_not_found", "Apprenant introuvable.", {"user_id": user_id})
+    if payload.hybrid_weights is not None and algo != "hybrid":
+        raise api_error(
+            422,
+            "weights_not_supported",
+            "Les poids personnalisés ne concernent que l'algorithme hybride.",
+        )
+
+    store = get_model_store()
+    try:
+        bundle = store.bundle_for(db)
+    except ModelUnavailable as exc:
+        raise api_error(
+            503,
+            "model_unavailable",
+            "Aucun modèle entraîné n'est disponible.",
+        ) from exc
+
+    model = bundle.models[algo]
+    if algo == "hybrid" and payload.hybrid_weights is not None:
+        try:
+            model = HybridRecommender(
+                components={
+                    name: bundle.models[name]
+                    for name in ("content", "tfidf", "embeddings", "item_cf", "svd")
+                },
+                weights=payload.hybrid_weights,
+            ).fit(bundle.dataset)
+        except (ValueError, KeyError) as exc:
+            raise api_error(
+                422,
+                "invalid_weights",
+                "Poids de l'hybride invalides : ils doivent couvrir les cinq composants et sommer à 1.",
+                {"error": str(exc)},
+            ) from exc
+
+    started = time.perf_counter()
+    recommendations = model.recommend(
+        user_id,
+        k=payload.limit,
+        exclude=seen_course_ids(db, user_id),
+    )
+    duration_ms = round((time.perf_counter() - started) * 1_000, 2)
+    entries = [
+        {
+            "course_id": recommendation.item_id,
+            "score": recommendation.score,
+            "reason_code": recommendation.reason_code,
+            "reason": recommendation.reason,
+        }
+        for recommendation in recommendations
+    ]
+    return AlgorithmTestResponse(
+        algo=algo,
+        label=info.label,
+        model_version=bundle.model_version,
+        user_id=user_id,
+        personalized=bundle.dataset.has_interactions(user_id),
+        duration_ms=duration_ms,
+        weights=dict(model.weights) if isinstance(model, HybridRecommender) else None,
+        items=hydrate_entries(db, entries, algo, bundle.model_version),
+    )

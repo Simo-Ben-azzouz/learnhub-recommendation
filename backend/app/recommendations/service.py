@@ -62,14 +62,14 @@ def recommend_for_user(
                 algo=algo,
                 model_version=model_version,
                 cached=True,
-                items=_hydrate(session, cached, algo, model_version),
+                items=hydrate_entries(session, cached, algo, model_version),
             )
             _log_request(user.id, algo, model_version, started, response.items, True)
             return response
 
         bundle = store.load(model_version)
         model = bundle.models[algo]
-        excluded = _seen_course_ids(session, user.id)
+        excluded = seen_course_ids(session, user.id)
         recommendations = model.recommend(user.id, k=limit, exclude=excluded)
         entries = [
             {
@@ -92,7 +92,7 @@ def recommend_for_user(
             algo=algo,
             model_version=model_version,
             cached=False,
-            items=_hydrate(session, entries, algo, model_version),
+            items=hydrate_entries(session, entries, algo, model_version),
         )
         _log_request(user.id, algo, model_version, started, response.items, False)
         return response
@@ -142,7 +142,7 @@ def similar_for_course(
             algo=algo,
             model_version=model_version,
             cached=False,
-            items=_hydrate(session, entries, algo, model_version),
+            items=hydrate_entries(session, entries, algo, model_version),
         )
     except ModelUnavailable as exc:
         logger.warning("rec.model.unavailable", extra={"algo": algo})
@@ -153,7 +153,7 @@ def similar_for_course(
         ) from exc
 
 
-def _seen_course_ids(session: Session, user_id: int) -> set[int]:
+def seen_course_ids(session: Session, user_id: int) -> set[int]:
     """Cours déjà vus ou suivis, lus en base pour rester à jour après l'entraînement."""
     seen = set(
         session.scalars(select(Interaction.course_id).where(Interaction.user_id == user_id)).all()
@@ -164,7 +164,7 @@ def _seen_course_ids(session: Session, user_id: int) -> set[int]:
     return {int(course_id) for course_id in seen}
 
 
-def _hydrate(
+def hydrate_entries(
     session: Session,
     entries: list[dict[str, Any]],
     algo: str,

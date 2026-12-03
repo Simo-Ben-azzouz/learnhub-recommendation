@@ -13,7 +13,7 @@ from app.recommendations.service import recommend_for_user, similar_for_course
 
 router = APIRouter(tags=["recommandations"])
 
-AlgoName = Literal["popularity", "content", "item_cf", "user_cf", "mf", "hybrid"]
+AlgoName = Literal["content", "tfidf", "embeddings", "item_cf", "svd", "hybrid", "popularity"]
 ContextName = Literal["home", "dashboard"]
 
 

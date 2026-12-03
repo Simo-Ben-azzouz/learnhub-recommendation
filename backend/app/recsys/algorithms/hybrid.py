@@ -1,10 +1,10 @@
-"""Hybride : combinaison pondérée de contenu et de filtrage collaboratif.
+"""Hybride : combinaison pondérée des cinq approches complémentaires.
 
 Principe
 --------
 Chaque composant produit un vecteur de scores ; chaque vecteur est normalisé
 min-max puis pondéré par les poids de configuration (somme = 1). Le classement
-final agrège contenu, item-CF, user-CF et factorisation matricielle.
+final agrège contenu catégoriel, TF-IDF, embeddings, item-CF et SVD.
 
 Formule
 -------
@@ -13,13 +13,13 @@ Formule
 Complexité
 ----------
 Entraînement = somme des composants ; recommandation = somme des composants
-``O(4 · n_items)`` après les scores.
+``O(5 · n_items)`` après calcul des scores.
 
 Limites
 -------
-Les poids sont statiques (pas d'apprentissage des poids) ; un composant défaillant
-dégrade l'ensemble ; la normalisation par utilisateur rend les scores relatifs et
-non comparables entre apprenants.
+Les poids sont statiques (pas d'apprentissage des poids) ; un composant
+défaillant dégrade l'ensemble ; la normalisation par utilisateur rend les scores
+relatifs et non comparables entre apprenants.
 """
 
 from __future__ import annotations
@@ -30,15 +30,15 @@ from app.recsys import reasons
 from app.recsys.base import FloatArray, Recommender, min_max
 from app.recsys.dataset import Dataset
 
-COMPONENT_NAMES = ("content", "item_cf", "user_cf", "mf")
+COMPONENT_NAMES = ("content", "tfidf", "embeddings", "item_cf", "svd")
 
 
 class HybridRecommender(Recommender):
     name = "hybrid"
     label = "Hybride"
     description = (
-        "Combine contenu, item-CF, user-CF et factorisation matricielle avec des "
-        "poids configurables, pour équilibrer découverte et personnalisation."
+        "Combine contenu catégoriel, TF-IDF, embeddings, item-CF et SVD avec des poids "
+        "configurables pour équilibrer découverte, sensibilité au texte et personnalisation."
     )
     requires_ratings = False
 
@@ -75,8 +75,7 @@ class HybridRecommender(Recommender):
         for name, weight in self.weights.items():
             if weight <= 0:
                 continue
-            component = self.components[name]
-            total += weight * min_max(component.scores_for(user_id))
+            total += weight * min_max(self.components[name].scores_for(user_id))
         return min_max(total)
 
     def _raw_scores(self, user_id: int) -> FloatArray:
@@ -91,8 +90,7 @@ class HybridRecommender(Recommender):
         for name, weight in self.weights.items():
             if weight <= 0:
                 continue
-            component = self.components[name]
-            total += weight * min_max(component.similar_scores(item_id))
+            total += weight * min_max(self.components[name].similar_scores(item_id))
         return min_max(total)
 
     def _reason(self, user_id: int, item_id: int, score: float) -> tuple[str, str]:

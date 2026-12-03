@@ -1,4 +1,4 @@
-"""Factorisation matricielle : FunkSVD biaisée entraînée par descente de gradient.
+"""SVD : factorisation matricielle biaisée entraînée par descente de gradient.
 
 Principe
 --------
@@ -20,7 +20,8 @@ Limites
 -------
 N'exploite que les notes explicites (creuses sur le seed) ; les utilisateurs sans
 note retombent sur la popularité ; les cours sans note ont des facteurs proches
-de zéro (repli popularité pour la similarité).
+de zéro (repli popularité pour la similarité). Le modèle est biaisé par le
+catalogue réel et ne généralise pas hors des cours vus à l'entraînement.
 """
 
 from __future__ import annotations
@@ -32,9 +33,9 @@ from app.recsys.base import FloatArray, Recommender, min_max
 from app.recsys.dataset import Dataset
 
 
-class MatrixFactorizationRecommender(Recommender):
-    name = "mf"
-    label = "Factorisation matricielle (SVD biaisée)"
+class SVDRecommender(Recommender):
+    name = "svd"
+    label = "SVD (FunkSVD biaisé)"
     description = (
         "Apprend des facteurs latents par SGD sur les notes explicites et prédit la "
         "note qu'un apprenant donnerait à un cours."

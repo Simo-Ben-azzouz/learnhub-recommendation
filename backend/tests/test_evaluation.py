@@ -66,7 +66,7 @@ def test_write_reports(tmp_path: Path) -> None:
         },
         results=[
             EvaluationResult(
-                algo="mf",
+                algo="svd",
                 n_users=10,
                 precision_at_5=0.1,
                 recall_at_5=0.2,
