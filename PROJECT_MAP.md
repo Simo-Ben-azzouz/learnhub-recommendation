@@ -3,7 +3,7 @@
 > Mémoire externe du projet. Toute fonctionnalité non connectée figure dans `[ORPHANS & PENDING]`
 > et en est retirée dès qu'elle est terminée et vérifiée.
 >
-> **last_updated** : 2026-11-09 — Milestone M7 (admin, README final)
+> **last_updated** : 2026-12-03 — Milestone M8 (refonte 6 algorithmes, laboratoire, déploiement)
 
 ---
 
@@ -46,10 +46,13 @@ Versions épinglées, vérifiées le 2026-11-08 sur npm, PyPI, endoflife.date et
 - **ADR-03** — `app/recsys` pur : numpy/scipy/sklearn uniquement, zéro import FastAPI/SQLAlchemy, vérifié par test.
 - **ADR-04** — Cache de recommandations en PostgreSQL (`recommendation_cache`), pas de Redis.
 - **ADR-05** — Ré-entraînement via `BackgroundTasks` + `training_runs`, pas de Celery.
-- **ADR-06** — SSR Next → FastAPI avec JWT lu du cookie `HttpOnly` ; mutations navigateur directes (`credentials: include`). Pas de BFF.
-- **ADR-07** — MF = FunkSVD biaisé (SGD, seed fixe) : fournit une prédiction de note donc RMSE/MAE réels.
+- **ADR-06** — SSR Next → FastAPI avec JWT lu du cookie `HttpOnly` ; en production, proxy same-origin `/api/v1` du frontend vers l'API (pas de CORS inter-domaines, cookie first-party).
+- **ADR-07** — MF = FunkSVD biaisé (SGD, seed fixe) : fournit une prédiction de note donc RMSE/MAE réels. Exposée sous le nom `svd`.
 - **ADR-08** — `Recommender` = `fit`, `recommend`, `similar_items` exactement ; capacité séparée `RatingPredictor`.
 - **ADR-09** — Visuels de cours = SVG déterministes servis par l'API (`/api/v1/covers/{slug}.svg`), zéro fichier, zéro image cassée.
+- **ADR-10** — Contenu = attributs catégoriels (catégorie, niveau, langue, durée, note), distinct du TF-IDF lexical.
+- **ADR-11** — Embeddings = TF-IDF de caractères 3-5 → SVD tronquée 96 dims (LSA local), sans Sentence Transformers : image légère, entraînement reproductible hors ligne.
+- **ADR-12** — Sept modèles exposés : six algorithmes (`content`, `tfidf`, `embeddings`, `item_cf`, `svd`, `hybrid`) + `popularity` marqué **baseline** dans l'UI et l'API.
 
 ---
 
@@ -59,14 +62,14 @@ Versions épinglées, vérifiées le 2026-11-08 sur npm, PyPI, endoflife.date et
 seed(42, anchor) ──► PostgreSQL ──► DatasetBuilder(fenêtre train)
                                         │
                                         ▼
-                                 fit(algo) × 6 ──► artifact joblib + model_version
+                                 fit(algo) × 7 ──► artifact joblib + model_version
                                         │
                                         ▼
    HTTP ──► auth JWT ──► cache (user, algo, context, model_version)
                                         │ hit ──► réponse
                                         │ miss ──► recommend() ──► reasons ──► cache ──► réponse
                                         │
-POST /admin/models/retrain ──► 202 + run_id ──► thread ──► 6 fit ──► metrics
+POST /admin/models/retrain ──► 202 + run_id ──► thread ──► 7 fit ──► metrics
                                         └──► bump version ──► purge cache ──► UI poll
 
 evaluate.py ──► split 80/20 chrono/user ──► fit(train) ──► rank(test)
@@ -116,10 +119,13 @@ API : préfixe `/api/v1`, pagination `{items, page, page_size, total}`, erreurs 
 
 | Élément | Type | Milestone | Statut | Preuve attendue |
 |---|---|---|---|---|
-| Design system + `/design` | frontend | M5 | DONE (validé pour suite) | `/design` livré + build OK ; utilisateur a poursuivi M6 |
+| Design system | frontend | M5 | DONE | tokens clair/sombre, composants, build OK |
 | Pages apprenant | frontend | M6 | DONE (a11y à mesurer) | build Next OK ; Lighthouse a11y ≥ 95 à vérifier en navigateur |
-| Page admin comparaison + retrain | frontend | M7 | DONE (polling implémenté) | UI `/admin` + endpoint `/admin/evaluation` + polling `/admin/training-runs/{id}` |
-| README final | doc | M7 | DONE | `README.md` aligné sur l’état livré ; parcours volume vierge à valider via Docker Windows 11 |
+| Page admin comparaison + retrain | frontend | M7 | DONE | UI `/admin` + endpoints admin |
+| Laboratoire d'algorithmes | frontend/backend | M8 | DONE | test live, source, poids, recherche utilisateur, 7 modèles |
+| README + ALGORITHMS + DEPLOYMENT | doc | M8 | DONE | documentation alignée sur l'état livré |
+| Déploiement public Railway | ops | M8 | EN ATTENTE | URL publique + smoke test |
+| Lighthouse a11y ≥ 95 | frontend | M8 | EN ATTENTE | mesure navigateur |
 
 ### Vérifications M1 (exécutées le 2026-11-08)
 - PostgreSQL local **16.2** (binaires `pgserver`, hôte macOS 13 incompatible avec Docker Desktop) ; image livrée : `postgres:18.6-alpine` (non exécutée ici).
@@ -171,3 +177,14 @@ API : préfixe `/api/v1`, pagination `{items, page, page_size, total}`, erreurs 
 - README final réécrit : stack, Docker Windows 11, dev natif, comptes, algorithmes, évaluation réelle, tests, structure, limites. `docs/` inexistant remplacé par les artefacts réels (`EVALUATION.md`, `evaluation_results/`).
 - Qualité web : `npm run typecheck` OK (dev server compile `/admin`). Build/mesures Lighthouse complètes à valider selon l’environnement cible. Full `pytest` backend = **106 passed** (établi aux M4/M6 ; changement M7 limité et vérifié par contrôles ciblés).
 - Processus locaux encore actifs pendant la session (à arrêter si besoin) : API PID `25870` (`/tmp/learnhub_api_dev.log`), Web PID `24723` (`/tmp/learnhub_web_dev.log`).
+
+### Vérifications M8 (exécutées le 2026-12-03)
+- Refonte du moteur : `content` catégoriel, `tfidf` mots/bigrammes, `embeddings` LSA local (TF-IDF caractères 3-5 → SVD 96), `item_cf`, `svd` (FunkSVD biaisée), `hybrid` 5 composants, baseline `popularity`. `user_cf` supprimé.
+- Dataset enrichi : `item_categorical_features`, `item_text_features`, `item_embeddings` ; empreinte et validations mises à jour.
+- Évaluation réelle régénérée après correction d'une fuite : les paires de test sont désormais exclues de l'entraînement. 1 028 utilisateurs évalués, 1 182 paires masquées, 632 notes de test. Résultats dans `EVALUATION.md` (hybride meilleur modèle personnalisé, popularité meilleure baseline).
+- Laboratoire admin : métadonnées pédagogiques (formule, étapes, complexité, limites, paramètres), code source en liste blanche, test live sans cache, recherche d'apprenant, poids d'hybride personnalisables, chronométrage.
+- Frontend : `/admin` à 3 onglets (Comparaison / Laboratoire / Entraînements), graphiques Recharts, tableaux responsives, sélecteur d'algorithmes mis à jour, navigation mobile, page `/design` supprimée.
+- Sécurité : limitation de connexion (5 échecs / 15 min), en-têtes de sécurité API + Next, refus de démarrage en production sans `JWT_SECRET` fort ni `COOKIE_SECURE`, `Cache-Control: no-store` sur l'auth.
+- Déploiement : proxy same-origin `/api/v1` (cookie first-party), `DEPLOYMENT.md` Railway, Docker web sans argument d'API publique.
+- Qualité : `pytest` → **116 passed** ; `ruff check` + `ruff format --check` propres ; `mypy --strict` → 64 fichiers, 0 erreur ; `npm run typecheck` + `npm run build` OK (routes `/`, `/admin`, `/api/v1/[...path]`, `/catalogue`, `/connexion`, `/cours/[slug]`, `/inscription`, `/tableau-de-bord`).
+- E2E manuel navigateur : connexion admin, comparaison, laboratoire (source + test live), connexion apprenante, changement d'algorithme, catalogue et détail cours vérifiés.

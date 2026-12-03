@@ -1,16 +1,38 @@
 # LearnHub
 
-Plateforme d’apprentissage en ligne (type Coursera) avec un moteur de recommandation **multi-algorithmes comparables**, livrée comme projet académique « Algorithmes de recommandation ».
+Plateforme d’apprentissage en ligne (type Coursera) avec un moteur de recommandation
+**multi-algorithmes comparables**, livrée comme projet académique « Algorithmes de
+recommandation ».
 
 ## Fonctionnalités livrées
 
-- **Authentification** : inscription, connexion, déconnexion, profil (`/auth/me`), JWT en cookie `HttpOnly` + Bearer, centres d’intérêt (onboarding), RBAC apprenant/admin.
-- **Catalogue** : recherche (échappée), filtres catégorie/niveau/langue, tri (pertinence, popularité, note, nouveautés, durée), pagination bornée, détail cours avec leçons, avis, couvertures SVG déterministes servies par l’API.
-- **Apprentissage** : inscription idempotente, consultation dédupliquée (24 h), complétion de leçons, progression, notation en upsert avec recalcul des agrégats, tableau de bord.
-- **Recommandation** (6 algorithmes derrière la même interface) : `popularity`, `content` (TF-IDF), `item_cf`, `user_cf`, `mf` (FunkSVD biaisée/SGD, prédiction de note), `hybrid` (poids configurables). Cold-start, exclusion des cours vus/inscrits, raison explicite en français, cache PostgreSQL (TTL + invalidation), entraînement hors requête HTTP, artefacts versionnés `r{run_id}`.
-- **Évaluation hors ligne réelle** (non fabriquée) : split temporel 80/20 par utilisateur (≥ 5 interactions), Precision/Recall/NDCG@5/10, MAP@10, Coverage@10, Diversity@10, RMSE/MAE (MF). Résultats générés dans [`EVALUATION.md`](EVALUATION.md) et `backend/evaluation_results/`.
-- **Administration** : vue d’ensemble, catalogue d’algorithmes, comparaison des métriques d’évaluation, historique des runs, réentraînement asynchrone (202) avec polling.
-- **Frontend** : Next.js 16 (App Router), React 19, TypeScript 6, Tailwind 4, design system clair/sombre (Inter, tokens sémantiques, mobile-first, focus/labels/états vides/squelettes), page `/design`.
+- **Authentification** : inscription, connexion, déconnexion, profil (`/auth/me`), JWT en cookie
+  `HttpOnly` + Bearer, centres d’intérêt (onboarding), deux rôles seulement : `admin` et
+  `learner`. Limitation des tentatives de connexion (5 échecs / 15 min / IP+email).
+- **Catalogue** : recherche (échappée), filtres catégorie/niveau/langue, tri (pertinence,
+  popularité, note, nouveautés, durée), pagination bornée, détail cours avec leçons, avis,
+  couvertures SVG déterministes servies par l’API.
+- **Apprentissage** : inscription idempotente, consultation dédupliquée (24 h), complétion de
+  leçons, progression, notation en upsert avec recalcul des agrégats, tableau de bord.
+- **Recommandation** : six algorithmes derrière la même interface — `content` (catégoriel),
+  `tfidf` (mots/bigrammes), `embeddings` (TF-IDF de caractères → SVD tronquée, LSA local),
+  `item_cf` (item-item), `svd` (FunkSVD biaisée, prédiction de note), `hybrid` (5 composants
+  pondérés) — plus `popularity` comme **baseline** explicite. Cold-start, exclusion des cours
+  vus/inscrits, raison en français, cache PostgreSQL (TTL + invalidation), entraînement hors
+  requête HTTP, artefacts versionnés `r{run_id}`. Détail des principes et formules dans
+  [`ALGORITHMS.md`](ALGORITHMS.md).
+- **Laboratoire admin** : comparaison des métriques réelles, fiche pédagogique par algorithme
+  (formule, étapes, complexité, limites, paramètres, code source en lecture seule), test live
+  sans cache sur un apprenant réel avec poids d’hybride personnalisables, historique des runs et
+  réentraînement asynchrone.
+- **Évaluation hors ligne réelle** (non fabriquée) : split temporel 80/20 par utilisateur
+  (≥ 5 interactions), Precision/Recall/NDCG@5/10, MAP@10, Coverage@10, Diversity@10, RMSE/MAE
+  (SVD). Résultats dans [`EVALUATION.md`](EVALUATION.md) et `backend/evaluation_results/`.
+- **Frontend** : Next.js 16 (App Router), React 19, TypeScript, Tailwind 4, design system
+  clair/sombre (Inter, tokens sémantiques, mobile-first, focus/labels/états vides/squelettes),
+  navigation mobile, en-têtes de sécurité.
+- **Déploiement** : Docker Compose en local, Railway en production avec proxy same-origin.
+  Voir [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Stack (versions épinglées)
 
@@ -22,20 +44,21 @@ Plateforme d’apprentissage en ligne (type Coursera) avec un moteur de recomman
 | Données | PostgreSQL 18.6 (image Compose) |
 | Runtime | Python 3.14, Node 24 |
 
-## Démarrage rapide — Docker (cible Windows 11)
+## Démarrage rapide — Docker
 
-```powershell
-Copy-Item .env.example .env
+```bash
+cp .env.example .env
 docker compose up --build
 ```
 
-Sous macOS/Linux : `cp .env.example .env && docker compose up --build`.
+Services : web http://localhost:3000 · API http://localhost:8000 · docs
+http://localhost:8000/docs · santé http://localhost:8000/health · Postgres `localhost:5432`.
 
-Services : web http://localhost:3000 · API http://localhost:8000 · docs http://localhost:8000/docs · santé http://localhost:8000/health · Postgres `localhost:5432`.
+Au premier démarrage, l’API applique les migrations, exécute le seed déterministe (300 cours,
+2 000 utilisateurs, 30 000 interactions) puis entraîne les modèles (`artifacts/r*.joblib`).
 
-Au premier démarrage, l’API applique les migrations, exécute le seed déterministe (300 cours, 2 000 utilisateurs, 30 000 interactions, ~2 min) puis entraîne les 6 modèles (`artifacts/r*.joblib`). Les fins de ligne sont normalisées (`.gitattributes` + `Dockerfile`).
-
-> Validation effectuée ici : `docker compose config` OK, builds/tests natifs OK. L’exécution runtime Docker Desktop n’a pas été lancée sur cet hôte macOS ; elle est à exécuter sur Windows 11.
+> Docker Compose est validé par `docker compose config` et par les tests natifs ; l’exécution
+> conteneurisée doit être faite sur un hôte disposant de Docker Desktop.
 
 ## Comptes de démonstration
 
@@ -65,7 +88,8 @@ npm install
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
-CORS dev accepte `http://localhost:3000` et `http://127.0.0.1:3000`.
+En développement, le CORS accepte `http://localhost:3000` et `http://127.0.0.1:3000`. En
+production, le frontend proxifie `/api/v1` et aucun CORS inter-domaines n’est nécessaire.
 
 ## Évaluation (résultats réels)
 
@@ -74,15 +98,17 @@ cd backend
 python scripts/evaluate.py --output-dir evaluation_results --copy-to ../EVALUATION.md
 ```
 
-Produit `evaluation.csv`, `evaluation.json`, `evaluation.md`. Le rapport racine [`EVALUATION.md`](EVALUATION.md) est issu d’une exécution réelle (M4) — ne pas remplacer par des valeurs manuelles.
+Produit `evaluation.csv`, `evaluation.json`, `evaluation.md`. Le rapport racine
+[`EVALUATION.md`](EVALUATION.md) est issu d’une exécution réelle — ne pas remplacer par des
+valeurs manuelles.
 
 ## Tests et qualité
 
 ```bash
 cd backend
-pytest                     # 106 passed (DB test : TEST_DATABASE_URL / learnhub_test)
+pytest                     # 116 passed (DB test : TEST_DATABASE_URL / learnhub_test)
 ruff check app scripts tests && ruff format --check app scripts tests
-mypy                       # strict, 63 fichiers
+mypy                       # strict, 0 erreur
 
 cd ../web
 npm run typecheck
@@ -93,16 +119,20 @@ npm run build
 
 ```text
 backend/                 API FastAPI, domaine, recsys pur, adaptateur, seed, scripts d'évaluation
-  app/recsys/            6 algorithmes, split/métriques/évaluation (pur : sans FastAPI/SQLAlchemy)
+  app/recsys/            6 algorithmes + baseline, features, split/métriques/évaluation
+                         (pur : sans FastAPI/SQLAlchemy)
   app/recommendations/   dataset SQL, cache, entraînement, service, routes
   evaluation_results/    artefacts CSV/JSON/MD (exécution réelle)
 web/                     Next.js 16 (App Router), design system, parcours apprenant, admin
 docker-compose.yml       db + api + web
 EVALUATION.md            rapport d'évaluation réel
+ALGORITHMS.md            principes, formules, complexités et limites des algorithmes
+DEPLOYMENT.md            déploiement Railway et sécurité production
 ARCHITECTURE.md          décisions et invariants
 PROJECT_MAP.md           avancement, vérifications, éléments en attente
 ```
 
 ## Hors périmètre
 
-Paiement, certificats, chat, hébergement vidéo réel, notifications/e-mails, OAuth, import CSV externe, re-ranking MMR, tests statistiques. Lighthouse a11y ≥ 95 à mesurer en navigateur.
+Paiement, certificats, chat, hébergement vidéo réel, notifications/e-mails, OAuth, import CSV
+externe, re-ranking MMR, tests statistiques. Lighthouse a11y ≥ 95 à mesurer en navigateur.
