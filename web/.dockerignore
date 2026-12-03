@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+coverage
+.env*.local
+npm-debug.log*
+.DS_Store
+README.md
+Dockerfile
+.dockerignore
+.git
+.gitignore
+.vscode
+tests
+vitest.config.ts
+*.test.ts
+*.test.tsx
