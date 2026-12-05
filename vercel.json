@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "web": {
@@ -11,7 +11,7 @@
       "functions": {
         "app/main.py": {
           "maxDuration": 300,
-          "includeFiles": ["artifacts/**"]
+          "includeFiles": "artifacts/**"
         }
       }
     }
