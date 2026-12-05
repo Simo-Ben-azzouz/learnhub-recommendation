@@ -30,6 +30,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     const stored = localStorage.getItem("learnhub-theme") as Theme | null;
     const next = stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+    // Synchronisation unique avec un système externe (localStorage + matchMedia).
+    // Un `useSyncExternalStore` réutiliserait le snapshot serveur pendant
+    // l'hydratation et retirerait brièvement la classe posée par le script
+    // anti-flash de `layout.tsx`. D'où la dérogation locale à cette règle.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setThemeState(next);
     const value = resolveTheme(next);
     setResolved(value);

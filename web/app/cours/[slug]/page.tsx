@@ -5,7 +5,6 @@ import * as React from "react";
 import { apiFetch, ApiRequestError, coverUrl, formatDuration, levelLabel } from "@/lib/api";
 import type { CourseDetail, Lesson, RecommendationResponse, RecommendedItem } from "@/lib/types";
 import { useAuth } from "@/components/auth-provider";
-import { CourseCard } from "@/components/course-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,28 +18,65 @@ export default function CourseDetailPage() {
   const { user } = useAuth();
   const [course, setCourse] = React.useState<CourseDetail | null>(null);
   const [similar, setSimilar] = React.useState<RecommendedItem[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loadedSlug, setLoadedSlug] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
+  // Le chargement est dérivé du slug : aucun setState synchrone dans l'effet,
+  // et le squelette réapparaît immédiatement si l'on change de cours.
+  const loading = loadedSlug !== slug;
+
+  const fetchDetail = React.useCallback(async () => {
+    const detail = await apiFetch<CourseDetail>(`/courses/${slug}`);
+    // Les cours similaires sont un complément : une panne du moteur de
+    // recommandation ne doit pas invalider l'affichage du cours lui-même.
+    let items: RecommendedItem[] = [];
     try {
-      const detail = await apiFetch<CourseDetail>(`/courses/${slug}`);
-      setCourse(detail);
       const sim = await apiFetch<RecommendationResponse>(`/courses/${slug}/similar?algo=content&limit=4`);
-      setSimilar(sim.items);
+      items = sim.items;
+    } catch {
+      items = [];
+    }
+    return { detail, items };
+  }, [slug]);
+
+  const applyDetail = React.useCallback(
+    ({ detail, items }: { detail: CourseDetail; items: RecommendedItem[] }) => {
+      setCourse(detail);
+      setSimilar(items);
+      setError(null);
+    },
+    [],
+  );
+
+  const load = React.useCallback(async () => {
+    setError(null);
+    try {
+      applyDetail(await fetchDetail());
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Cours introuvable.");
     } finally {
-      setLoading(false);
+      setLoadedSlug(slug);
     }
-  }, [slug]);
+  }, [fetchDetail, applyDetail, slug]);
 
   React.useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    fetchDetail()
+      .then((payload) => {
+        if (active) applyDetail(payload);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof ApiRequestError ? err.message : "Cours introuvable.");
+      })
+      .finally(() => {
+        if (active) setLoadedSlug(slug);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchDetail, applyDetail, slug]);
 
   async function run(key: string, fn: () => Promise<void>) {
     setError(null);
@@ -75,7 +111,6 @@ export default function CourseDetailPage() {
   }
 
   const enrollment = course.enrollment;
-  const canAct = !!user;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">

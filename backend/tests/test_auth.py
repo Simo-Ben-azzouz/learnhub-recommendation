@@ -5,6 +5,8 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.security import LoginThrottle
+
 PASSWORD = "Passw0rd!"
 
 
@@ -154,6 +156,13 @@ def test_login_is_throttled_after_repeated_failures(client: TestClient) -> None:
     )
     assert blocked.status_code == 429
     assert blocked.json()["code"] == "too_many_attempts"
+
+
+def test_login_throttle_bounds_memory() -> None:
+    throttle = LoginThrottle(max_attempts=5, window_seconds=900, max_keys=3)
+    for index in range(10):
+        throttle.record_failure(f"key-{index}")
+    assert len(throttle._failures) <= 3
 
 
 def test_security_headers_and_auth_cache_control(client: TestClient) -> None:

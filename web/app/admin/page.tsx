@@ -500,6 +500,9 @@ export default function AdminPage() {
 
   React.useEffect(() => {
     if (!user || user.role !== "admin") return;
+    // `load` est asynchrone : les setState surviennent après les awaits, donc
+    // pas de rendu en cascade. La règle ne modélise pas cette frontière async.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load().catch((cause) =>
       setError(cause instanceof ApiRequestError ? cause.message : "Chargement impossible."),
     );

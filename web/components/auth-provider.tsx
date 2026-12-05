@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { apiFetch, ApiRequestError } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import type { User } from "@/lib/types";
 
 type AuthContextValue = {
@@ -23,17 +23,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await apiFetch<User>("/auth/me");
       setUser(me);
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 401) setUser(null);
-      else setUser(null);
+    } catch {
+      setUser(null);
     } finally {
       setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let active = true;
+    apiFetch<User>("/auth/me")
+      .then((me) => {
+        if (active) setUser(me);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const login = React.useCallback(async (email: string, password: string) => {
     const response = await apiFetch<{ user: User }>("/auth/login", {

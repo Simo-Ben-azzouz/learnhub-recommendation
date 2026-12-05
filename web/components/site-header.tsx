@@ -28,12 +28,8 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 export function SiteHeader() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = React.useState(false);
-
-  React.useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
+  const closeMenu = React.useCallback(() => setMenuOpen(false), []);
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
@@ -80,9 +76,14 @@ export function SiteHeader() {
                 variant="secondary"
                 size="sm"
                 onClick={async () => {
-                  await logout();
-                  router.push("/");
-                  router.refresh();
+                  try {
+                    await logout();
+                  } catch {
+                    // La navigation reste possible même si l'appel réseau échoue.
+                  } finally {
+                    router.push("/");
+                    router.refresh();
+                  }
                 }}
               >
                 <LogOut className="h-4 w-4" />
@@ -111,16 +112,16 @@ export function SiteHeader() {
           className="border-t border-border bg-background px-4 py-3 md:hidden"
         >
           <div className="mx-auto flex max-w-6xl flex-col gap-1">
-            <Link href="/catalogue" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+            <Link href="/catalogue" onClick={closeMenu} className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
               Catalogue
             </Link>
             {user ? (
-              <Link href="/tableau-de-bord" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+              <Link href="/tableau-de-bord" onClick={closeMenu} className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
                 Tableau de bord
               </Link>
             ) : null}
             {user?.role === "admin" ? (
-              <Link href="/admin" className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
+              <Link href="/admin" onClick={closeMenu} className="rounded-md px-3 py-2 text-sm font-medium hover:bg-muted">
                 Administration
               </Link>
             ) : null}

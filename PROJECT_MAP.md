@@ -3,7 +3,7 @@
 > Mémoire externe du projet. Toute fonctionnalité non connectée figure dans `[ORPHANS & PENDING]`
 > et en est retirée dès qu'elle est terminée et vérifiée.
 >
-> **last_updated** : 2026-12-03 — Milestone M8 (refonte 6 algorithmes, laboratoire, déploiement)
+> **last_updated** : 2026-12-05 — Maintenance : réconciliation du schéma hérité (migration `7c0288991336`)
 
 ---
 
@@ -188,3 +188,9 @@ API : préfixe `/api/v1`, pagination `{items, page, page_size, total}`, erreurs 
 - Déploiement : proxy same-origin `/api/v1` (cookie first-party), `DEPLOYMENT.md` Railway, Docker web sans argument d'API publique.
 - Qualité : `pytest` → **116 passed** ; `ruff check` + `ruff format --check` propres ; `mypy --strict` → 64 fichiers, 0 erreur ; `npm run typecheck` + `npm run build` OK (routes `/`, `/admin`, `/api/v1/[...path]`, `/catalogue`, `/connexion`, `/cours/[slug]`, `/inscription`, `/tableau-de-bord`).
 - E2E manuel navigateur : connexion admin, comparaison, laboratoire (source + test live), connexion apprenante, changement d'algorithme, catalogue et détail cours vérifiés.
+
+### Maintenance (exécutée le 2026-12-05)
+- Erreur Compose `Can't locate revision identified by 'f4c1a7b92d10'` : le volume PostgreSQL (`pgdata`) provenait d'un schéma antérieur dont la révision initiale a été réécrite en `d79298d50e0b`. Le schéma restait fonctionnel mais conservait la table morte `course_favorites`, et `alembic check` signalait une dérive.
+- Migration de réconciliation `7c0288991336_drop_legacy_course_favorites` (`DROP INDEX/TABLE IF EXISTS`) : idempotente, elle supprime la table héritée aussi bien sur un volume ancien que sur une base neuve, sans réinitialisation ni perte de données.
+- Vérifié : `alembic current`/`heads` = `7c0288991336`, `alembic check` → « No new upgrade operations detected », `course_favorites` absente ; API `/health`, web et proxy same-origin en 200 ; `pytest` → **118 passed** ; `ruff check` + `ruff format --check` (81 fichiers) et `mypy` strict (64 fichiers) propres. Image `learnhub-api` reconstruite pour embarquer la migration.
+- Volume encore bloqué à `f4c1a7b92d10` (antérieur à la migration de réconciliation, donc `upgrade` ne peut pas démarrer) : `docker compose down -v` (données de seed reproductibles) ou `alembic stamp d79298d50e0b` puis `upgrade head` si le schéma hérité est un sur-ensemble.

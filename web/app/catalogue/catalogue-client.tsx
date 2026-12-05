@@ -16,23 +16,32 @@ export function CatalogueClient() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [categories, setCategories] = React.useState<Category[]>([]);
-  const [data, setData] = React.useState<Page<CourseSummary> | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [result, setResult] = React.useState<{ query: string; data: Page<CourseSummary> } | null>(null);
   const [q, setQ] = React.useState(searchParams.get("q") ?? "");
 
   const queryString = searchParams.toString();
+  // Le chargement est dérivé de la requête courante : le squelette réapparaît
+  // dès que l'URL change, sans setState synchrone dans l'effet.
+  const loading = result?.query !== queryString;
+  const data = result?.data ?? null;
 
   React.useEffect(() => {
     void apiFetch<Category[]>("/categories").then(setCategories).catch(() => setCategories([]));
   }, []);
 
   React.useEffect(() => {
-    setLoading(true);
+    let active = true;
     const qs = queryString ? `?${queryString}` : "?page_size=12";
     apiFetch<Page<CourseSummary>>(`/courses${qs}`)
-      .then(setData)
-      .catch(() => setData({ items: [], page: 1, page_size: 12, total: 0 }))
-      .finally(() => setLoading(false));
+      .then((page) => {
+        if (active) setResult({ query: queryString, data: page });
+      })
+      .catch(() => {
+        if (active) setResult({ query: queryString, data: { items: [], page: 1, page_size: 12, total: 0 } });
+      });
+    return () => {
+      active = false;
+    };
   }, [queryString]);
 
   function update(next: Record<string, string | null>) {

@@ -148,7 +148,11 @@ def create_app() -> FastAPI:
         logger.exception("api.error", exc_info=exc)
         return JSONResponse(
             status_code=500,
-            content={"code": "internal_error", "message": "Une erreur interne est survenue."},
+            content={
+                "code": "internal_error",
+                "message": "Une erreur interne est survenue.",
+                "details": None,
+            },
         )
 
     @app.get("/health", response_model=HealthResponse, tags=["système"])

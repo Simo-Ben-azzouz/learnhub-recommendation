@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import AdminUser, DbDep
 from app.auth.models import User
 from app.catalog.models import Category, Course, Lesson
+from app.catalog.service import escape_like
 from app.core.errors import api_error
 from app.learning.models import (
     Enrollment,
@@ -32,6 +33,7 @@ from app.recsys.algorithms.hybrid import HybridRecommender
 from app.recsys.registry import (
     ALGORITHM_BY_NAME,
     ALGORITHM_NAMES,
+    ALGORITHM_SOURCES,
     algorithm_catalog,
     algorithm_source,
 )
@@ -254,8 +256,13 @@ def users(
         .limit(limit)
     )
     if q.strip():
-        pattern = f"%{q.strip()}%"
-        statement = statement.where(or_(User.full_name.ilike(pattern), User.email.ilike(pattern)))
+        pattern = f"%{escape_like(q.strip())}%"
+        statement = statement.where(
+            or_(
+                User.full_name.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+            )
+        )
     return [
         AdminUserOut(
             id=int(row.id),
@@ -284,7 +291,7 @@ def algorithm_code(algo: str, _: AdminUser) -> AlgorithmSourceOut:
     info = ALGORITHM_BY_NAME.get(algo)
     if info is None:
         raise api_error(404, "unknown_algorithm", "Algorithme inconnu.", {"algo": algo})
-    module = f"app.recsys.algorithms.{algo}"
+    module = ALGORITHM_SOURCES[algo].__name__
     try:
         source = algorithm_source(algo)
     except (KeyError, OSError) as exc:
@@ -356,7 +363,15 @@ def test_algorithm(
             "Aucun modèle entraîné n'est disponible.",
         ) from exc
 
-    model = bundle.models[algo]
+    try:
+        model = bundle.models[algo]
+    except KeyError as exc:
+        raise api_error(
+            503,
+            "model_unavailable",
+            "L'artefact de modèle actif ne contient pas cet algorithme.",
+            {"algo": algo, "model_version": bundle.model_version},
+        ) from exc
     if algo == "hybrid" and payload.hybrid_weights is not None:
         try:
             model = HybridRecommender(

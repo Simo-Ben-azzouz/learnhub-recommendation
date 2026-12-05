@@ -182,3 +182,15 @@ def test_algorithm_lab_is_admin_only(rec_client: TestClient) -> None:
     register(rec_client)
     assert rec_client.get("/api/v1/admin/users").status_code == 403
     assert rec_client.post("/api/v1/admin/algorithms/content/test", json={}).status_code == 403
+
+
+def test_admin_user_search_escapes_like_wildcards(rec_client: TestClient) -> None:
+    login_admin(rec_client)
+    all_users = rec_client.get("/api/v1/admin/users", params={"limit": 5})
+    assert all_users.status_code == 200
+    assert all_users.json()
+
+    # `%` doit être traité comme un caractère littéral, pas comme un joker SQL.
+    escaped = rec_client.get("/api/v1/admin/users", params={"q": "%", "limit": 50})
+    assert escaped.status_code == 200
+    assert escaped.json() == []

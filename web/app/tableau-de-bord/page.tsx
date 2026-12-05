@@ -39,8 +39,6 @@ export default function DashboardPage() {
 
   React.useEffect(() => {
     if (!user) return;
-    setLoading(true);
-    setError(null);
     Promise.all([
       apiFetch<Page<EnrollmentOut>>("/me/enrollments?page_size=6"),
       apiFetch<RecommendationResponse>(`/recommendations?algo=${algo}&limit=6&context=dashboard`),
@@ -52,6 +50,13 @@ export default function DashboardPage() {
       .catch((err) => setError(err instanceof ApiRequestError ? err.message : "Chargement impossible."))
       .finally(() => setLoading(false));
   }, [user, algo]);
+
+  function changeAlgo(next: string) {
+    if (next === algo) return;
+    setLoading(true);
+    setError(null);
+    setAlgo(next);
+  }
 
   if (authLoading || (!user && !authLoading)) {
     return <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8"><Skeleton className="h-40 w-full" /></main>;
@@ -122,7 +127,7 @@ export default function DashboardPage() {
           </div>
           <div className="w-full sm:w-72">
             <label htmlFor="algo" className="sr-only">Algorithme</label>
-            <Select id="algo" value={algo} onChange={(e) => setAlgo(e.target.value)}>
+            <Select id="algo" value={algo} onChange={(e) => changeAlgo(e.target.value)}>
               {ALGOS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
           </div>

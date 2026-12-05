@@ -68,7 +68,12 @@ def recommend_for_user(
             return response
 
         bundle = store.load(model_version)
-        model = bundle.models[algo]
+        try:
+            model = bundle.models[algo]
+        except KeyError as exc:
+            raise ModelUnavailable(
+                f"algorithme {algo} absent de l'artefact {model_version}"
+            ) from exc
         excluded = seen_course_ids(session, user.id)
         recommendations = model.recommend(user.id, k=limit, exclude=excluded)
         entries = [
@@ -127,7 +132,12 @@ def similar_for_course(
         if model_version is None:
             raise ModelUnavailable("aucun modèle entraîné")
         bundle = store.load(model_version)
-        model = bundle.models[algo]
+        try:
+            model = bundle.models[algo]
+        except KeyError as exc:
+            raise ModelUnavailable(
+                f"algorithme {algo} absent de l'artefact {model_version}"
+            ) from exc
         code, text = reasons.similar_to_course(course.title)
         entries = [
             {
