@@ -6,6 +6,7 @@ export PORT
 
 # Space autonome : sans DATABASE_URL, PostgreSQL embarqué (disque éphémère).
 EMBEDDED_PG=0
+BAKED_DB=0
 if [ -z "${DATABASE_URL:-}" ]; then
   PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | head -n 1)"
   if [ -z "$PGBIN" ]; then
@@ -18,6 +19,8 @@ if [ -z "${DATABASE_URL:-}" ]; then
   if [ ! -s "$PGDATA/PG_VERSION" ]; then
     echo "Initialisation du PostgreSQL embarqué (données éphémères)..."
     initdb -D "$PGDATA" -U learnhub --auth=trust --encoding=UTF8 --locale=C.UTF-8 >/dev/null
+  else
+    BAKED_DB=1
   fi
   pg_ctl -D "$PGDATA" -o "-p 5432 -k /tmp -c listen_addresses=127.0.0.1" \
     -l "$PGDATA/server.log" -w start
@@ -38,8 +41,12 @@ if [ -n "${SPACE_ID:-}" ]; then
 fi
 
 alembic upgrade head
-python -m app.seed
-python -m app.recommendations.train
+if [ "$EMBEDDED_PG" = "1" ] && [ "$BAKED_DB" = "1" ] && [ -f /app/artifacts/r1.joblib ]; then
+  echo "Base et artefact préinitialisés dans l'image : seed et entraînement ignorés."
+else
+  python -m app.seed
+  python -m app.recommendations.train
+fi
 
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers &
 API_PID=$!

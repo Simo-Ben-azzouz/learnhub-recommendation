@@ -51,5 +51,20 @@ RUN useradd --create-home --uid 1000 learnhub \
     && chown -R learnhub:learnhub /app/artifacts /app/pgdata /app/web
 
 USER learnhub
+
+# Préinitialise la base et l'artefact avec les données de démonstration déterministes.
+# Le démarrage ne refait alors ni seed ni entraînement (démarrage rapide sur offres gratuites).
+RUN export PATH="$(ls -d /usr/lib/postgresql/*/bin | head -n 1):$PATH" \
+    && export DATABASE_URL="postgresql+psycopg://learnhub@127.0.0.1:5432/learnhub" \
+    && export SEED_ANCHOR="2026-11-01" \
+    && initdb -D /app/pgdata -U learnhub --auth=trust --encoding=UTF8 --locale=C.UTF-8 >/dev/null \
+    && pg_ctl -D /app/pgdata -o "-p 5432 -k /tmp -c listen_addresses=127.0.0.1" -l /app/pgdata/build.log -w start \
+    && createdb -h 127.0.0.1 -p 5432 -U learnhub learnhub \
+    && alembic upgrade head \
+    && python -m app.seed \
+    && python -m app.recommendations.train \
+    && pg_ctl -D /app/pgdata -m fast stop \
+    && rm -f /app/pgdata/build.log
+
 EXPOSE 7860
 CMD ["./start.sh"]
