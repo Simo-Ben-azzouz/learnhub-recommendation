@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // Vercel gère lui-même le serveur Next ; le mode standalone sert à l'image Docker.
+  output: process.env.VERCEL ? undefined : "standalone",
   async headers() {
     return [
       {

@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     ]
 
     cache_ttl_seconds: int = 600
-    artifacts_dir: Path = Path("artifacts")
+    # Chemin stable quel que soit le répertoire courant (Docker, Vercel, tests).
+    artifacts_dir: Path = Path(__file__).resolve().parents[2] / "artifacts"
     hybrid_weights: dict[str, float] = {
         "content": 0.15,
         "tfidf": 0.15,

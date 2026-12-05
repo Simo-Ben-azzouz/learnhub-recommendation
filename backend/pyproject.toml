@@ -33,6 +33,9 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.vercel.scripts]
+build = "python build.py"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
