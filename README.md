@@ -31,8 +31,7 @@ recommandation ».
 - **Frontend** : Next.js 16 (App Router), React 19, TypeScript, Tailwind 4, design system
   clair/sombre (Inter, tokens sémantiques, mobile-first, focus/labels/états vides/squelettes),
   navigation mobile, en-têtes de sécurité.
-- **Déploiement** : Docker Compose en local, Railway en production avec proxy same-origin.
-  Voir [`DEPLOYMENT.md`](DEPLOYMENT.md).
+- **Déploiement** : Docker Compose en local. Déploiement public gratuit (sans carte) : frontend Vercel (https://learnhub-phi-six.vercel.app) + backend FastAPI Vercel + base Neon Postgres (Free). Voir [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Stack (versions épinglées)
 

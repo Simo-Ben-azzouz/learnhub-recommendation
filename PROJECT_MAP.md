@@ -196,9 +196,15 @@ API : préfixe `/api/v1`, pagination `{items, page, page_size, total}`, erreurs 
 - Page `/connexion` : affichage lisible des trois comptes de démonstration (rôle, e-mail, mot de passe) avec préremplissage du formulaire au clic ; rendu vérifié sur `localhost:3000` (titre et comptes présents dans le HTML), `eslint`/`tsc`/`vitest` (9 tests) et `next build` OK.
 - Volume encore bloqué à `f4c1a7b92d10` (antérieur à la migration de réconciliation, donc `upgrade` ne peut pas démarrer) : `docker compose down -v` (données de seed reproductibles) ou `alembic stamp d79298d50e0b` puis `upgrade head` si le schéma hérité est un sur-ensemble.
 
-### Déploiement Hugging Face (préparé le 2026-12-05)
-- `deploy/huggingface/Dockerfile` : image unique API + Next (port 7860, UID 1000) avec utilisateur système `learnhub` (requis par `initdb`) et **PostgreSQL embarqué** (`postgresql` Debian, données dans `/app/pgdata`). `DATABASE_URL` externe reste prioritaire s'il est fourni.
-- `deploy/huggingface/start.sh` : initialise et démarre PostgreSQL si `DATABASE_URL` est absent, génère `JWT_SECRET` si absent, et force `ENVIRONMENT=production` + `COOKIE_SECURE=true` quand `SPACE_ID` est présent (exigences de `create_app`).
-- `scripts/publish_space.sh` : lit `.deploy.env` (ignoré par git, CRLF toléré) et publie avec `git archive` quand `rsync` est absent (Git Bash Windows).
-- Vérifié réellement : `docker build` de l'image HF OK ; conteneur lancé **sans `DATABASE_URL`** → initdb, migrations, seed (2000 utilisateurs / 300 cours / 30 000 interactions), entraînement `r1`, Next + uvicorn prêts ; `/`, `/connexion` (comptes démo), `/api/v1/courses`, connexion `admin@learnhub.dev` + cookie + `/auth/me` en 200. Second lancement avec `SPACE_ID` (mode production) → démarrage sans secret fourni et API en 200.
-- Publication restante : créer le Space Docker et fournir `HF_TOKEN` + `HF_SPACE` dans `.deploy.env`, puis exécuter `scripts/publish_space.sh`.
+### Déploiement public (Vercel + Neon, 2026-12-05)
+- **Frontend (Vercel Hobby, gratuit, sans carte)** : projet learnhub (learn-hub6), racine web/, framework Next.js. URL publique : https://learnhub-phi-six.vercel.app. Le proxy /api/v1/* est fait par rewrite Next.js (web/next.config.ts) vers API_INTERNAL_URL (route handler supprimé : les POST échouaient en serverless Vercel-to-Vercel).
+- **Backend (Vercel Hobby, gratuit, sans carte)** : projet learnhub-recommendation (learn-hub6), racine ackend/, FastAPI (ackend/index.py). URL : https://learnhub-recommendation.vercel.app. Build : pyproject.toml [tool.vercel.scripts] build = "python build.py" (migrations + seed idempotent + entraînement si aucun run). Artefact ackend/artifacts/r1.joblib versionné.
+- **Base (Neon Free, sans carte)** : projet learnhub (shy-violet-71448872), Postgres 18, région ws-eu-central-1 (Francfort), base 
+eondb. Données de démo seedées (300 cours / 2000 utilisateurs / 30000 interactions) et run 
+1 entraîné.
+- **Variables Vercel (backend)** : DATABASE_URL, JWT_SECRET, ENVIRONMENT=production, COOKIE_SECURE=true, SEED=42, SEED_ANCHOR=2026-11-01, ARTIFACTS_DIR=artifacts, LOG_LEVEL=INFO, CORS_ORIGINS (origines front). **Frontend** : API_INTERNAL_URL=https://learnhub-recommendation.vercel.app.
+- **Vérifié réellement** : /, /connexion (comptes démo visibles), /api/v1/courses 200, login dmin@learnhub.dev/Admin123! 200, /api/v1/auth/me 200, /api/v1/recommendations 200 (r1), /api/v1/courses/.../similar 200, et login navigateur OK.
+- **Limites gratuites** : Vercel Hobby (fonctions serverless, quotas), Neon Free (0.5 Go, autosuspend). Le backend Vercel cold-start importe sklearn (~lourd) : premier appel peut être lent.
+- **HF/Render abandonnés** : Hugging Face Docker Spaces exige PRO ; Render exige une carte pour le plan Free. Les fichiers deploy/huggingface/ et 
+ender.yaml restent en référence.
+- **Sécurité** : le DSN Neon et le JWT_SECRET ont été configurés dans Vercel (non committés). .deploy.env ne doit jamais être committé. Le token HF learnhub-deploy exposé pendant la session doit être révoqué.
