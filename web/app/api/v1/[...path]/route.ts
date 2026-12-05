@@ -60,7 +60,7 @@ async function proxy(
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
 
-  const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
+  const body = method === "GET" || method === "HEAD" ? undefined : request.body;
 
   let upstream: Response;
   try {
@@ -70,8 +70,7 @@ async function proxy(
       body,
       redirect: "manual",
       cache: "no-store",
-      // @ts-expect-error - duplex requis par undici pour les corps de requête
-      duplex: "half",
+      ...(body ? { duplex: "half" as const } : {}),
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
