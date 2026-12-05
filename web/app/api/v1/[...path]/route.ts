@@ -73,9 +73,10 @@ async function proxy(
       // @ts-expect-error - duplex requis par undici pour les corps de requête
       duplex: "half",
     });
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
     return Response.json(
-      { code: "api_unreachable", message: "Le service de recommandation est indisponible." },
+      { code: "api_unreachable", message: "Le service de recommandation est indisponible.", details: detail },
       { status: 502 },
     );
   }
