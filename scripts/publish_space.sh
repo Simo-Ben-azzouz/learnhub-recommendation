@@ -11,6 +11,18 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Secrets locaux non versionnés : HF_TOKEN=... et HF_SPACE=utilisateur/space
+if [ -f "$ROOT/.deploy.env" ]; then
+  ENV_FILE="$(mktemp)"
+  tr -d '\r' < "$ROOT/.deploy.env" > "$ENV_FILE"
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+  rm -f "$ENV_FILE"
+fi
+
 SPACE="${HF_SPACE:?HF_SPACE manquant (ex. utilisateur/learnhub)}"
 TOKEN="${HF_TOKEN:?HF_TOKEN manquant}"
 STAGE="$(mktemp -d)"
@@ -20,18 +32,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-rsync -a \
-  --exclude '.git' \
-  --exclude 'node_modules' \
-  --exclude '.next' \
-  --exclude '.venv' \
-  --exclude '__pycache__' \
-  --exclude '.pytest_cache' \
-  --exclude '.ruff_cache' \
-  --exclude '.mypy_cache' \
-  --exclude 'evaluation_results' \
-  --exclude '*.tsbuildinfo' \
-  "$ROOT/" "$STAGE/"
+if command -v rsync >/dev/null 2>&1; then
+  rsync -a \
+    --exclude '.git' \
+    --exclude 'node_modules' \
+    --exclude '.next' \
+    --exclude '.venv' \
+    --exclude '__pycache__' \
+    --exclude '.pytest_cache' \
+    --exclude '.ruff_cache' \
+    --exclude '.mypy_cache' \
+    --exclude 'evaluation_results' \
+    --exclude '*.tsbuildinfo' \
+    "$ROOT/" "$STAGE/"
+else
+  # Windows/Git Bash : rsync absent, on publie exactement le commit courant.
+  git -C "$ROOT" archive HEAD | tar -x -C "$STAGE"
+fi
 
 cp "$ROOT/deploy/huggingface/README.md" "$STAGE/README.md"
 cp "$ROOT/deploy/huggingface/Dockerfile" "$STAGE/Dockerfile"

@@ -2,6 +2,7 @@
 
 # Image unique : API FastAPI + frontend Next.js derrière le proxy same-origin.
 # Cible : Hugging Face Spaces (port 7860, utilisateur 1000, disque éphémère).
+# PostgreSQL est embarqué pour un Space autonome ; un DATABASE_URL externe reste prioritaire.
 
 FROM node:24-bookworm-slim AS web-build
 WORKDIR /web
@@ -23,7 +24,7 @@ ENV PYTHONUNBUFFERED=1 \
     ARTIFACTS_DIR="/app/artifacts"
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 \
+    && apt-get install -y --no-install-recommends libgomp1 postgresql \
     && rm -rf /var/lib/apt/lists/*
 
 # Node n'est nécessaire qu'au runtime du serveur Next standalone.
@@ -44,10 +45,11 @@ COPY --from=web-build /web/.next/static ./web/.next/static
 COPY --from=web-build /web/public ./web/public
 
 COPY deploy/huggingface/start.sh ./
-RUN chmod +x start.sh \
-    && mkdir -p /app/artifacts \
-    && chown -R 1000:1000 /app/artifacts /app/web
+RUN useradd --create-home --uid 1000 learnhub \
+    && chmod +x start.sh \
+    && mkdir -p /app/artifacts /app/pgdata \
+    && chown -R learnhub:learnhub /app/artifacts /app/pgdata /app/web
 
-USER 1000
+USER learnhub
 EXPOSE 7860
 CMD ["./start.sh"]

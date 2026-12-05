@@ -18,6 +18,7 @@ pnpm-debug.log*
 
 # Secrets et artefacts
 .env
+.deploy.env
 artifacts/
 *.joblib
 

@@ -19,6 +19,14 @@ embeddings LSA, collaboratif item-item, SVD, hybride) et un laboratoire d'admini
 - Documentation : [`README.md`](https://github.com/Simo-Ben-azzouz/learnhub-recommendation#readme)
   et [`ALGORITHMS.md`](https://github.com/Simo-Ben-azzouz/learnhub-recommendation/blob/main/ALGORITHMS.md)
 
+## Déploiement
+
+Space Docker autonome : PostgreSQL est embarqué et initialisé au démarrage (aucun service
+externe requis). Le disque des Spaces gratuits étant éphémère, la base et les artefacts sont
+recréés à chaque redémarrage ; fournissez `DATABASE_URL` dans les secrets du Space pour
+utiliser une base persistante. `JWT_SECRET` est généré au démarrage s'il n'est pas fourni, et
+`COOKIE_SECURE`/`ENVIRONMENT` passent automatiquement en mode production sur un Space.
+
 ## Comptes de démonstration
 
 | Rôle | E-mail | Mot de passe |
