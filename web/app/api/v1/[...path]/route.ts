@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+﻿import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,9 +21,9 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
- * Le proxy est le point d'entrée same-origin du navigateur. On y applique la
- * vérification CSRF que le backend ne peut plus faire une fois `Origin` retiré :
- * une requête mutante doit provenir de l'hôte public courant.
+ * Le proxy est le point d'entrÃ©e same-origin du navigateur. On y applique la
+ * vÃ©rification CSRF que le backend ne peut plus faire une fois `Origin` retirÃ© :
+ * une requÃªte mutante doit provenir de l'hÃ´te public courant.
  */
 function isTrustedOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
@@ -44,7 +44,7 @@ async function proxy(
   const method = request.method.toUpperCase();
   if (MUTATING_METHODS.has(method) && !isTrustedOrigin(request)) {
     return Response.json(
-      { code: "origin_not_allowed", message: "Origine non autorisée.", details: null },
+      { code: "origin_not_allowed", message: "Origine non autorisÃ©e.", details: null },
       { status: 403 },
     );
   }
@@ -70,6 +70,8 @@ async function proxy(
       body,
       redirect: "manual",
       cache: "no-store",
+      // @ts-expect-error - duplex requis par undici pour les corps de requête
+      duplex: "half",
     });
   } catch {
     return Response.json(
