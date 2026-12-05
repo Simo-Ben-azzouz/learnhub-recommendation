@@ -1,8 +1,19 @@
-import type { NextConfig } from "next";
+﻿import type { NextConfig } from "next";
+
+const backend = process.env.API_INTERNAL_URL;
 
 const nextConfig: NextConfig = {
   // Vercel gère lui-même le serveur Next ; le mode standalone sert à l'image Docker.
   output: process.env.VERCEL ? undefined : "standalone",
+  async rewrites() {
+    if (!backend) return [];
+    return [
+      {
+        source: "/api/v1/:path*",
+        destination: `${backend}/api/v1/:path*`,
+      },
+    ];
+  },
   async headers() {
     return [
       {
@@ -32,6 +43,11 @@ const nextConfig: NextConfig = {
         protocol: "http",
         hostname: "api",
         port: "8000",
+        pathname: "/api/v1/covers/**",
+      },
+      {
+        protocol: "https",
+        hostname: "*.vercel.app",
         pathname: "/api/v1/covers/**",
       },
     ],
